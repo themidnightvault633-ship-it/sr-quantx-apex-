@@ -3,194 +3,277 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<meta name="theme-color" content="#0B0F17">
+<meta name="theme-color" content="#050811">
 <link rel="manifest" href="/manifest.json">
-<title>SR QUANTX APEX V6 Hybrid</title>
+<title>SR QUANTX APEX V6 · Neural Quant Terminal</title>
 <style>
   :root {
-    --bg: #080C14; --card: #101726; --card2: #0D1422; --border: #1E293B;
-    --text: #F8FAFC; --muted: #94A3B8;
-    --green: #10B981; --cyan: #38BDF8; --blue: #3B82F6; --red: #EF4444; --amber: #F59E0B;
+    --bg: #050811; --surface: rgba(13, 20, 36, 0.84); --surface2: rgba(9, 14, 26, 0.92);
+    --border: rgba(56, 189, 248, 0.16); --border-hi: rgba(16, 185, 129, 0.45);
+    --text: #F8FAFC; --muted: #7E90AC;
+    --green: #10B981; --green-glow: rgba(16, 185, 129, 0.25);
+    --cyan: #38BDF8; --cyan-glow: rgba(56, 189, 248, 0.22);
+    --purple: #A78BFA; --red: #EF4444; --amber: #F59E0B;
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
-  body { background: var(--bg); color: var(--text); padding-bottom: 80px; -webkit-font-smoothing: antialiased; }
-  .wrap { max-width: 460px; margin: 0 auto; padding: 14px; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
+  body {
+    background: var(--bg); color: var(--text); padding-bottom: 86px; min-height: 100vh;
+    background-image:
+      radial-gradient(circle at 15% 0%, rgba(56,189,248,0.12), transparent 42%),
+      radial-gradient(circle at 85% 18%, rgba(16,185,129,0.10), transparent 40%),
+      linear-gradient(rgba(56,189,248,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(56,189,248,0.03) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+  }
+  .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .wrap { max-width: 460px; margin: 0 auto; padding: 12px 14px; }
 
   #pinOverlay {
-    position: fixed; inset: 0; background: radial-gradient(circle at top, #131E33 0%, #080C14 70%);
-    z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px;
+    position: fixed; inset: 0; z-index: 9999;
+    background: radial-gradient(circle at 50% 15%, #111D38 0%, #050811 72%);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px;
   }
-  .pin-card {
-    width: 100%; max-width: 340px; background: rgba(16,23,38,0.95); border: 1px solid #1E293B;
-    border-radius: 20px; padding: 26px 22px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+  .pin-wrap { width: 100%; max-width: 320px; text-align: center; }
+  .pin-logo {
+    width: 58px; height: 58px; margin: 0 auto 14px; border-radius: 18px;
+    background: linear-gradient(135deg, rgba(16,185,129,0.2), rgba(56,189,248,0.2));
+    border: 1px solid rgba(56,189,248,0.45); display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 28px rgba(56,189,248,0.25); font-size: 24px;
   }
-  .pin-title { font-size: 16px; font-weight: 800; letter-spacing: 0.6px; margin-bottom: 4px; }
-  .pin-sub { font-size: 12px; color: var(--muted); margin-bottom: 18px; }
-  .pin-input {
-    width: 100%; text-align: center; font-size: 24px; letter-spacing: 10px; font-weight: 800;
-    background: #080C14; color: var(--text); border: 1px solid #334155; border-radius: 12px;
-    padding: 12px; outline: none; margin-bottom: 12px;
+  .pin-title { font-size: 17px; font-weight: 900; letter-spacing: 1px; }
+  .pin-sub { font-size: 11px; color: var(--muted); margin: 4px 0 22px; letter-spacing: 0.5px; text-transform: uppercase; }
+  .pin-dots { display: flex; justify-content: center; gap: 14px; margin-bottom: 12px; }
+  .pin-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #334155; transition: all 0.15s; }
+  .pin-dot.filled { background: var(--cyan); border-color: var(--cyan); box-shadow: 0 0 12px var(--cyan); transform: scale(1.1); }
+  .pin-err { font-size: 12px; color: var(--red); min-height: 18px; margin-bottom: 14px; font-weight: 600; }
+  .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .key {
+    height: 58px; border-radius: 16px; border: 1px solid rgba(148,163,184,0.16);
+    background: rgba(15,23,42,0.72); color: var(--text); font-size: 21px; font-weight: 700;
+    cursor: pointer; transition: transform 0.08s, background 0.12s;
   }
-  .pin-input:focus { border-color: var(--cyan); }
-  .pin-err { font-size: 12px; color: var(--red); min-height: 18px; margin-bottom: 8px; }
+  .key:active { transform: scale(0.93); background: rgba(56,189,248,0.22); border-color: var(--cyan); }
+  .key-fn { font-size: 13px; color: var(--muted); font-weight: 700; }
 
-  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-  .brand { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 800; letter-spacing: 0.4px; }
-  .brand-chev { color: var(--cyan); font-weight: 900; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .brand-box { display: flex; flex-direction: column; }
+  .brand { font-size: 15px; font-weight: 900; letter-spacing: 0.7px; display: flex; align-items: center; gap: 6px; }
+  .brand-grad { background: linear-gradient(90deg, #F8FAFC, #38BDF8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .pulse-row { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 1.8s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.8); } }
+
   .top-actions { display: flex; gap: 6px; align-items: center; }
-  .pill { font-size: 10px; font-weight: 800; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border); cursor: pointer; letter-spacing: 0.4px; }
-  .pill-paper { background: rgba(16,185,129,0.14); color: var(--green); border-color: rgba(16,185,129,0.45); }
-  .pill-live { background: rgba(56,189,248,0.16); color: var(--cyan); border-color: rgba(56,189,248,0.5); }
-  .pill-kill { background: linear-gradient(135deg, #DC2626, #B91C1C); color: #fff; border: none; padding: 6px 12px; }
-  .pill-lock { background: #111827; color: var(--muted); padding: 6px 8px; }
+  .pill { font-size: 10px; font-weight: 800; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border); cursor: pointer; letter-spacing: 0.5px; }
+  .pill-paper { background: rgba(16,185,129,0.14); color: var(--green); border-color: rgba(16,185,129,0.5); box-shadow: 0 0 12px rgba(16,185,129,0.16); }
+  .pill-live { background: rgba(56,189,248,0.16); color: var(--cyan); border-color: rgba(56,189,248,0.55); box-shadow: 0 0 14px rgba(56,189,248,0.22); }
+  .pill-kill { background: linear-gradient(135deg, #EF4444, #B91C1C); color: #fff; border: none; box-shadow: 0 0 14px rgba(239,68,68,0.35); }
+  .pill-icon { background: rgba(15,23,42,0.85); color: var(--muted); padding: 6px 8px; }
+
+  .ticker-strip { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 12px; scrollbar-width: none; }
+  .ticker-strip::-webkit-scrollbar { display: none; }
+  .tick-item {
+    flex: 0 0 auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 6px 10px; font-size: 11px; display: flex; align-items: center; gap: 6px; backdrop-filter: blur(8px);
+  }
 
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
   .card {
-    background: linear-gradient(180deg, #11192A 0%, #0D1422 100%);
-    border: 1px solid var(--border); border-radius: 16px; padding: 14px; margin-bottom: 12px;
-    box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+    background: var(--surface); backdrop-filter: blur(12px);
+    border: 1px solid var(--border); border-radius: 18px; padding: 14px; margin-bottom: 12px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.38), inset 0 1px 0 rgba(255,255,255,0.04);
   }
-  .card-hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-  .label { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
-  .val { font-size: 24px; font-weight: 800; letter-spacing: -0.4px; }
-  .sub { font-size: 12px; margin-top: 4px; color: var(--muted); }
+  .card-glow-green { border-color: rgba(16,185,129,0.32); }
+  .card-glow-cyan { border-color: rgba(56,189,248,0.32); }
+  .card-hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .label { font-size: 10px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.9px; display: flex; align-items: center; gap: 6px; }
+  .val { font-size: 23px; font-weight: 900; letter-spacing: -0.5px; }
+  .sub { font-size: 11.5px; margin-top: 4px; color: var(--muted); }
   .green { color: var(--green); } .cyan { color: var(--cyan); } .red { color: var(--red); } .amber { color: var(--amber); }
 
   .shields-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .shield-pill {
-    background: #090E18; border: 1px solid #1E293B; border-radius: 10px;
-    padding: 8px 10px; font-size: 11px; font-weight: 700; display: flex; justify-content: space-between; align-items: center;
+  .shield-box {
+    background: var(--surface2); border: 1px solid rgba(148,163,184,0.12); border-radius: 12px;
+    padding: 9px 11px; display: flex; flex-direction: column; gap: 3px;
   }
+  .shield-k { font-size: 9.5px; color: var(--muted); font-weight: 700; letter-spacing: 0.7px; }
+  .shield-v { font-size: 13px; font-weight: 800; }
 
-  .sig-box { background: #090E18; border: 1px solid #1E293B; border-radius: 12px; padding: 12px; }
+  .sig-box {
+    background: linear-gradient(135deg, rgba(16,185,129,0.07), rgba(9,14,26,0.95));
+    border: 1px solid rgba(16,185,129,0.28); border-radius: 14px; padding: 12px;
+  }
   .sig-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-  .sig-pair { font-size: 15px; font-weight: 800; }
+  .sig-pair { font-size: 15px; font-weight: 900; letter-spacing: 0.3px; }
   .grade-badge {
-    font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 8px;
-    background: rgba(16,185,129,0.16); color: var(--green); border: 1px solid rgba(16,185,129,0.45);
+    font-size: 10.5px; font-weight: 900; padding: 4px 10px; border-radius: 8px;
+    background: rgba(16,185,129,0.16); color: var(--green); border: 1px solid rgba(16,185,129,0.5);
   }
   .of-pill {
-    display: inline-block; margin-top: 8px; font-size: 11px; font-weight: 600;
-    padding: 5px 10px; border-radius: 999px; background: #111827; border: 1px solid #1F2937; color: #CBD5E1;
+    display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 10.5px; font-weight: 700;
+    padding: 5px 10px; border-radius: 999px; background: rgba(15,23,42,0.9); border: 1px solid rgba(56,189,248,0.22); color: #CBD5E1;
   }
+
   .liquid-bar {
-    margin-top: 10px; padding: 9px 12px; border-radius: 10px; font-size: 11px; font-weight: 700;
-    background: rgba(59,130,246,0.14); border: 1px solid rgba(59,130,246,0.4); color: #93C5FD;
+    margin-top: 10px; padding: 10px 12px; border-radius: 12px; font-size: 11px; font-weight: 800;
+    background: linear-gradient(90deg, rgba(56,189,248,0.15), rgba(59,130,246,0.18));
+    border: 1px solid rgba(56,189,248,0.38); color: #BAE6FD;
     display: flex; align-items: center; justify-content: space-between;
   }
-  .row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid #1E293B; font-size: 13px; }
+
+  .gate-flex { display: flex; align-items: center; gap: 14px; }
+  .ring-wrap { position: relative; width: 64px; height: 64px; flex-shrink: 0; }
+  .ring-wrap svg { transform: rotate(-90deg); width: 64px; height: 64px; }
+  .ring-txt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 900; }
+
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid rgba(30,41,59,0.8); font-size: 12.5px; }
   .row:last-child { border-bottom: none; }
-  .bar-bg { height: 7px; background: #1E293B; border-radius: 99px; overflow: hidden; margin: 8px 0; }
-  .bar-fill { height: 100%; background: linear-gradient(90deg, var(--green), var(--cyan)); transition: width 0.3s; }
-  .btn { width: 100%; padding: 11px; border-radius: 11px; border: 1px solid var(--border); background: #1E293B; color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer; margin-top: 8px; }
-  .btn-primary { background: rgba(56,189,248,0.15); border-color: rgba(56,189,248,0.5); color: var(--cyan); }
-  .tab-pane { display: none; } .tab-pane.active { display: block; }
+  .btn { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--border); background: #131C2E; color: var(--text); font-weight: 800; font-size: 12.5px; cursor: pointer; margin-top: 8px; letter-spacing: 0.3px; }
+  .btn-primary { background: linear-gradient(135deg, rgba(16,185,129,0.2), rgba(56,189,248,0.2)); border-color: rgba(56,189,248,0.5); color: #E0F2FE; }
+  .tab-pane { display: none; } .tab-pane.active { display: block; animation: fadeIn 0.2s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+  #toast {
+    position: fixed; bottom: 84px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: #0F172A; border: 1px solid var(--cyan); color: #F8FAFC;
+    padding: 9px 16px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    opacity: 0; pointer-events: none; transition: all 0.25s; z-index: 500; box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
   .nav {
-    position: fixed; bottom: 0; left: 0; right: 0; background: rgba(11,16,28,0.96); backdrop-filter: blur(10px);
-    border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(4, 1fr);
+    position: fixed; bottom: 0; left: 0; right: 0; background: rgba(7,11,20,0.94); backdrop-filter: blur(14px);
+    border-top: 1px solid rgba(56,189,248,0.18); display: grid; grid-template-columns: repeat(4, 1fr);
     max-width: 460px; margin: 0 auto; z-index: 100;
   }
   .nav button {
-    background: none; border: none; color: var(--muted); padding: 9px 4px 10px;
-    font-size: 10px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px;
+    background: none; border: none; color: var(--muted); padding: 9px 4px 11px;
+    font-size: 10px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px;
   }
-  .nav button.active { color: var(--green); border-top: 2px solid var(--green); }
+  .nav button.active { color: var(--cyan); border-top: 2px solid var(--cyan); }
   .nav svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; }
 </style>
 </head>
 <body>
 
 <div id="pinOverlay">
-  <div class="pin-card">
-    <div style="font-size:28px;margin-bottom:8px;">🔐</div>
+  <div class="pin-wrap">
+    <div class="pin-logo">⚡</div>
     <div class="pin-title">SR QUANTX APEX V6</div>
-    <div class="pin-sub">Enter your Dashboard PIN to unlock</div>
-    <input id="pinField" class="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="••••" onkeydown="if(event.key==='Enter')unlockPin()">
+    <div class="pin-sub">Institutional Quant Terminal · PIN Lock</div>
+    <div class="pin-dots" id="pinDots">
+      <div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div>
+    </div>
     <div id="pinErr" class="pin-err"></div>
-    <button class="btn btn-primary" onclick="unlockPin()">Unlock Terminal</button>
+    <div class="keypad">
+      <button class="key" onclick="kp('1')">1</button><button class="key" onclick="kp('2')">2</button><button class="key" onclick="kp('3')">3</button>
+      <button class="key" onclick="kp('4')">4</button><button class="key" onclick="kp('5')">5</button><button class="key" onclick="kp('6')">6</button>
+      <button class="key" onclick="kp('7')">7</button><button class="key" onclick="kp('8')">8</button><button class="key" onclick="kp('9')">9</button>
+      <button class="key key-fn" onclick="kpClear()">CLR</button><button class="key" onclick="kp('0')">0</button><button class="key key-fn" onclick="kpSubmit()">OK</button>
+    </div>
   </div>
 </div>
 
 <div class="wrap">
   <div class="topbar">
-    <div class="brand"><span class="brand-chev">≫</span> SR QUANTX APEX V6</div>
-    <div class="top-actions">
-      <button id="modeBtn" class="pill pill-paper" onclick="toggleMode()">● PAPER MODE</button>
-      <button id="killBtn" class="pill pill-kill" onclick="toggleKill()">KILL</button>
-      <button class="pill pill-lock" onclick="lockNow()" title="Lock">🔒</button>
+    <div class="brand-box">
+      <div class="brand"><span class="cyan">≫</span><span class="brand-grad">SR QUANTX APEX V6</span></div>
+      <div class="pulse-row"><span class="pulse-dot"></span><span id="countdownTxt" class="mono">NEXT 15M SCAN --:--</span></div>
     </div>
+    <div class="top-actions">
+      <button id="modeBtn" class="pill pill-paper" onclick="toggleMode()">● PAPER</button>
+      <button id="killBtn" class="pill pill-kill" onclick="toggleKill()">KILL</button>
+      <button class="pill pill-icon" onclick="lockNow()" title="Lock Terminal">🔒</button>
+    </div>
+  </div>
+
+  <div class="ticker-strip mono" id="liveTicker">
+    <div class="tick-item"><b>BTC</b> <span class="muted">Loading...</span></div>
   </div>
 
   <div id="tab-overview" class="tab-pane active">
     <div class="grid2">
-      <div class="card" style="margin-bottom:0">
+      <div class="card card-glow-green" style="margin-bottom:0">
         <div class="label">🪙 CRYPTO · DELTA</div>
-        <div id="cEq" class="val">$58.00</div>
-        <div id="cSub" class="sub green">Day +0.00% · DD 0%</div>
+        <div id="cEq" class="val mono">$58.00</div>
+        <div id="cSub" class="sub green mono">Day +0.00% · DD 0%</div>
       </div>
-      <div class="card" style="margin-bottom:0">
-        <div class="label">📊 NSE · DHANHQ</div>
-        <div id="nEq" class="val">₹10,000</div>
+      <div class="card card-glow-cyan" style="margin-bottom:0">
+        <div class="label">🇮🇳 NSE · DHANHQ</div>
+        <div id="nEq" class="val mono">₹10,000</div>
         <div id="nSub" class="sub cyan">&lt;₹25K · 3 Slots</div>
       </div>
     </div>
 
     <div class="card">
       <div class="card-hd">
-        <div class="label">🛡️ INTELLIGENCE &amp; V6 SHIELDS</div>
-        <span id="btcLiveBadge" class="sub cyan" style="margin:0;font-weight:700;">BTC —</span>
+        <div class="label">🛡️ NEURAL INTELLIGENCE &amp; V6 SHIELDS</div>
+        <span class="sub green mono" style="margin:0;font-weight:800;">ARMED</span>
       </div>
       <div class="shields-grid" id="shieldGrid"></div>
     </div>
 
     <div class="card">
       <div class="card-hd">
-        <div class="label">📡 LIVE SIGNAL SCANNER</div>
-        <button class="pill pill-lock" onclick="manualScan('crypto')" style="font-size:10px;padding:3px 8px;">↻ Scan</button>
+        <div class="label">📡 LIVE ORDERFLOW SCANNER</div>
+        <button id="cScanBtn" class="pill pill-icon" onclick="manualScan('crypto', this)" style="font-size:10px;padding:4px 9px;">↻ Scan</button>
       </div>
-      <div id="liveSignalCard">
-        <div class="sig-box"><div class="sub">Scanning 5 Delta India pairs (15m)...</div></div>
-      </div>
+      <div id="liveSignalCard"></div>
     </div>
 
     <div class="card">
       <div class="card-hd">
         <div class="label">🔄 NSE DHANHQ · CNC ROTATION</div>
-        <button class="pill pill-lock" onclick="manualScan('nse')" style="font-size:10px;padding:3px 8px;">↻ Scan</button>
+        <button id="nScanBtn" class="pill pill-icon" onclick="manualScan('nse', this)" style="font-size:10px;padding:4px 9px;">↻ Scan</button>
       </div>
-      <div id="nseOverviewSub" class="sub" style="margin-top:0;margin-bottom:8px;">NIFTY EMA100 · BREADTH —%</div>
-      <div id="nseHoldingsOverview"><div class="sub">No active NSE holdings yet (Friday Rebalance)</div></div>
+      <div id="nseOverviewSub" class="sub mono" style="margin-top:0;margin-bottom:8px;">NIFTY EMA100 · BREADTH —%</div>
+      <div id="nseHoldingsOverview"><div class="sub">Cash parked in LIQUIDBEES · Friday 3:15 PM IST</div></div>
       <div class="liquid-bar">
-        <span>🔄 LIQUIDBEES T+1 Auto-Sweep: READY</span>
-        <span id="lbYieldBadge">₹0.00</span>
+        <span>🔄 LIQUIDBEES T+1 Auto-Sweep</span>
+        <span id="lbYieldBadge" class="mono">READY · ₹0.00</span>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-hd">
-        <div class="label">🎯 30-TRADE LIVE READINESS GATE</div>
-        <span id="gatePf" class="cyan" style="font-size:12px;font-weight:700;">PF: 0.00</span>
+      <div class="label" style="margin-bottom:10px;">🎯 30-TRADE LIVE READINESS GATE</div>
+      <div class="gate-flex">
+        <div class="ring-wrap">
+          <svg viewBox="0 0 64 64">
+            <circle cx="32" cy="32" r="27" stroke="#1E293B" stroke-width="5" fill="none"/>
+            <circle id="gateRing" cx="32" cy="32" r="27" stroke="url(#grad)" stroke-width="5" fill="none" stroke-linecap="round" stroke-dasharray="169.6" stroke-dashoffset="169.6"/>
+            <defs><linearGradient id="grad"><stop offset="0%" stop-color="#10B981"/><stop offset="100%" stop-color="#38BDF8"/></linearGradient></defs>
+          </svg>
+          <div id="gatePct" class="ring-txt mono">0%</div>
+        </div>
+        <div style="flex:1;">
+          <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:800;">
+            <span id="gateTxt" class="mono">0 / 30 Paper</span>
+            <span id="gatePf" class="cyan mono">PF 0.00</span>
+          </div>
+          <div id="gateStatus" class="sub">Unlocks LIVE at 30 trades + PF ≥ 1.20 + DD ≤ 12%</div>
+        </div>
       </div>
-      <div id="gateTxt" style="font-size:12px;">Paper: 0 / 30 trades</div>
-      <div class="bar-bg"><div id="gateBar" class="bar-fill" style="width:0%"></div></div>
-      <div class="sub" id="gateStatus">Locked until 30 paper trades + PF ≥ 1.20</div>
     </div>
   </div>
 
   <div id="tab-crypto" class="tab-pane">
+    <div class="card card-glow-green">
+      <div class="label">⚡ CRYPTO ENGINE · DELTA EXCHANGE INDIA</div>
+      <div class="sub" style="margin-top:6px;">V5 Core (15m VWAP/EMA20 + Real CVD) + V6 Shields (Basis ≤ 0.25% · Funding |z| ≤ 3)</div>
+      <div class="sub mono" style="margin-top:6px;">60d Benchmark: <b class="green">$58 → $77.09 (+32.91% | PF 1.43 | DD 8.73%)</b></div>
+      <button class="btn btn-primary" onclick="manualScan('crypto', this)">↻ Run 15m Orderflow Scan Now</button>
+    </div>
     <div class="card">
-      <div class="label">⚡ CRYPTO ENGINE · DELTA INDIA (15M)</div>
-      <div class="sub">Pairs: BTCUSD, ETHUSD, SOLUSD, BNBUSD, PAXGUSD</div>
-      <div class="sub" style="margin-top:6px;">60d Backtest Benchmark: <b class="green">$58 → $77.09 (+32.91% | PF 1.43 | DD 8.73%)</b></div>
-      <button class="btn btn-primary" onclick="manualScan('crypto')">Run Crypto 15m Scan Now</button>
+      <div class="label">LIVE 5-PAIR MATRIX</div>
+      <div id="pairMatrix" style="margin-top:4px;"><div class="sub">Loading live prices...</div></div>
     </div>
     <div class="card">
       <div class="label">OPEN CRYPTO POSITIONS</div>
-      <div id="openCryptoList"><div class="sub">No open crypto positions</div></div>
+      <div id="openCryptoList"><div class="sub">No open positions</div></div>
     </div>
     <div class="card">
-      <div class="label">LIVE SIGNAL &amp; WHY-BLOCKED LOG</div>
+      <div class="label">SIGNAL &amp; WHY-BLOCKED INTELLIGENCE LOG</div>
       <div id="signalFeed"><div class="sub">No signals logged yet</div></div>
     </div>
     <div class="card">
@@ -200,12 +283,12 @@
   </div>
 
   <div id="tab-nse" class="tab-pane">
-    <div class="card">
+    <div class="card card-glow-cyan">
       <div class="label">🇮🇳 NSE DHANHQ · INSTITUTIONAL ROTATION</div>
-      <div id="nseRegime" class="val" style="font-size:16px;margin-top:4px;">Loading...</div>
-      <div id="nseLiquid" class="sub cyan" style="margin-top:6px;">LIQUIDBEES Yield: ₹0.00</div>
-      <div class="sub" style="margin-top:6px;">4.4y Backtest Benchmark: <b class="cyan">₹10,000 → ₹17,626 (+76.26% | PF 2.11)</b></div>
-      <button class="btn btn-primary" onclick="manualScan('nse')">Run NSE EOD Scan Now</button>
+      <div id="nseRegime" class="val" style="font-size:16px;margin-top:6px;">Ready to Scan</div>
+      <div id="nseLiquid" class="sub cyan mono" style="margin-top:6px;">LIQUIDBEES Yield: ₹0.00</div>
+      <div class="sub mono" style="margin-top:6px;">4.4y Benchmark: <b class="cyan">₹10,000 → ₹17,626 (+76.26% | PF 2.11)</b></div>
+      <button class="btn btn-primary" onclick="manualScan('nse', this)">↻ Run NSE EOD Scan Now</button>
     </div>
     <div class="card" id="pendingBox" style="display:none;">
       <div class="label amber">PENDING SEMI-AUTO APPROVALS</div>
@@ -219,16 +302,18 @@
 
   <div id="tab-tg" class="tab-pane">
     <div class="card">
-      <div class="label">🩺 API &amp; WATCHDOG HEALTH</div>
+      <div class="label">🩺 API &amp; WATCHDOG TELEMETRY</div>
       <div id="apiHealth" class="shields-grid" style="margin-top:8px;"></div>
     </div>
     <div class="card">
       <div class="label">📄 TAX &amp; TRADE LEDGER (CSV)</div>
-      <div class="sub">Logs exact Delta India 18% GST &amp; DhanHQ STT/DP charges.</div>
-      <button class="btn btn-primary" onclick="window.location.href='/api/tax_csv'">Download Tax CSV Ledger</button>
+      <div class="sub">Includes exact Delta India 18% GST &amp; DhanHQ STT/DP charges for ITR filing.</div>
+      <button class="btn btn-primary" onclick="window.location.href='/api/tax_csv'">⬇ Download Tax CSV Ledger</button>
     </div>
   </div>
 </div>
+
+<div id="toast"></div>
 
 <div class="nav">
   <button class="active" onclick="showTab('overview', this)">
@@ -236,7 +321,7 @@
     Overview
   </button>
   <button onclick="showTab('crypto', this)">
-    <svg viewBox="0 0 24 24"><path d="M12 2L2 19h20L12 2z"/></svg>
+    <svg viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
     Delta 24/7
   </button>
   <button onclick="showTab('nse', this)">
@@ -244,7 +329,7 @@
     NSE DhanHQ
   </button>
   <button onclick="showTab('tg', this)">
-    <svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     System
   </button>
 </div>
@@ -252,50 +337,88 @@
 <script>
 let STATE = {};
 let SAVED_PIN = sessionStorage.getItem('apex_pin') || '';
+let pinBuf = '';
 
-function checkLock() {
-  document.getElementById('pinOverlay').style.display = SAVED_PIN ? 'none' : 'flex';
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2600);
 }
-async function unlockPin() {
-  const val = document.getElementById('pinField').value.trim();
-  const errEl = document.getElementById('pinErr');
-  errEl.textContent = '';
-  if (!val) { errEl.textContent = 'Please enter PIN'; return; }
+function renderDots() {
+  document.querySelectorAll('#pinDots .pin-dot').forEach((d, i) => d.classList.toggle('filled', i < pinBuf.length));
+}
+function kp(d) {
+  if (pinBuf.length >= 6) return;
+  pinBuf += d;
+  document.getElementById('pinErr').textContent = '';
+  renderDots();
+  if (pinBuf.length === 4) kpSubmit(true);
+}
+function kpClear() { pinBuf = ''; document.getElementById('pinErr').textContent = ''; renderDots(); }
+async function kpSubmit(auto=false) {
+  if (!pinBuf) return;
   try {
-    const r = await fetch('/api/verify_pin', {
-      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({pin: val})
-    });
+    const r = await fetch('/api/verify_pin', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pin: pinBuf})});
     if (r.ok) {
-      SAVED_PIN = val;
-      sessionStorage.setItem('apex_pin', val);
-      document.getElementById('pinField').value = '';
-      checkLock();
-      refresh();
-    } else {
-      errEl.textContent = 'Wrong PIN! Check Render DASHBOARD_PIN';
+      SAVED_PIN = pinBuf;
+      sessionStorage.setItem('apex_pin', pinBuf);
+      pinBuf = ''; renderDots();
+      checkLock(); refresh(); fetchLiveTicker();
+    } else if (!auto || pinBuf.length >= 4) {
+      document.getElementById('pinErr').textContent = 'Invalid PIN — Try Again';
+      pinBuf = ''; renderDots();
     }
-  } catch (e) {
-    errEl.textContent = 'Server connecting... try again';
-  }
+  } catch (e) { document.getElementById('pinErr').textContent = 'Connecting... tap OK'; }
 }
-function lockNow() {
-  SAVED_PIN = '';
-  sessionStorage.removeItem('apex_pin');
-  checkLock();
-}
+function checkLock() { document.getElementById('pinOverlay').style.display = SAVED_PIN ? 'none' : 'flex'; }
+function lockNow() { SAVED_PIN = ''; sessionStorage.removeItem('apex_pin'); checkLock(); }
 function showTab(id, btn) {
   document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
   document.getElementById('tab-' + id).classList.add('active');
   btn.classList.add('active');
 }
+
+setInterval(() => {
+  const now = new Date();
+  const remSec = (15 * 60) - ((now.getUTCMinutes() % 15) * 60 + now.getUTCSeconds());
+  const m = String(Math.floor(remSec / 60)).padStart(2, '0');
+  const s = String(remSec % 60).padStart(2, '0');
+  document.getElementById('countdownTxt').textContent = `ENGINE LIVE · NEXT 15M ${m}:${s}`;
+}, 1000);
+
+async function fetchLiveTicker() {
+  if (!SAVED_PIN) return;
+  try {
+    const syms = '["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","PAXGUSDT"]';
+    const r = await fetch('https://data-api.binance.vision/api/v3/ticker/24hr?symbols=' + encodeURIComponent(syms));
+    if (!r.ok) return;
+    const arr = await r.json();
+    document.getElementById('liveTicker').innerHTML = arr.map(x => {
+      const sym = x.symbol.replace('USDT', '');
+      const px = Number(x.lastPrice);
+      const chg = Number(x.priceChangePercent);
+      const cls = chg >= 0 ? 'green' : 'red';
+      return `<div class="tick-item"><b>${sym}</b> <span>$${px.toLocaleString(undefined,{maximumFractionDigits:2})}</span> <span class="${cls}">${chg>=0?'+':''}${chg.toFixed(2)}%</span></div>`;
+    }).join('');
+    document.getElementById('pairMatrix').innerHTML = arr.map(x => {
+      const sym = x.symbol.replace('USDT', 'USD');
+      const px = Number(x.lastPrice);
+      const chg = Number(x.priceChangePercent);
+      const cls = chg >= 0 ? 'green' : 'red';
+      return `<div class="row"><div><b>${sym}</b><div class="sub">Delta Maker 0.02% · 2.25R SL/TP</div></div><div class="mono" style="text-align:right"><b>$${px.toLocaleString(undefined,{maximumFractionDigits:2})}</b><div class="${cls}" style="font-size:11px;">${chg>=0?'+':''}${chg.toFixed(2)}%</div></div></div>`;
+    }).join('');
+  } catch (e) {}
+}
+
 async function refresh() {
   if (!SAVED_PIN) return;
   try {
     const r = await fetch('/api/state');
     STATE = await r.json();
     const mBtn = document.getElementById('modeBtn');
-    mBtn.textContent = '● ' + STATE.mode + ' MODE';
+    mBtn.textContent = '● ' + STATE.mode;
     mBtn.className = 'pill ' + (STATE.mode === 'LIVE' ? 'pill-live' : 'pill-paper');
     document.getElementById('killBtn').textContent = STATE.kill_switch ? 'HALTED' : 'KILL';
 
@@ -307,14 +430,13 @@ async function refresh() {
     const nEq = t.nse_equity_inr || STATE.nse_cash_inr;
     document.getElementById('nEq').textContent = '₹' + Math.round(nEq).toLocaleString('en-IN');
     document.getElementById('nSub').textContent = t.nse_tier || '<₹25K Starter';
-    document.getElementById('btcLiveBadge').textContent = t.btc_price ? `BTC $${Number(t.btc_price).toLocaleString()}` : 'BTC Scanning...';
 
     const regColor = t.crypto_regime === 'TRENDING' ? 'green' : 'amber';
     document.getElementById('shieldGrid').innerHTML = `
-      <div class="shield-pill"><span>REGIME</span><span class="${regColor}">${t.crypto_regime || 'SCANNING'}</span></div>
-      <div class="shield-pill"><span>BASIS</span><span class="green">${t.basis_diff_pct ?? 0}% OK</span></div>
-      <div class="shield-pill"><span>FUNDING</span><span class="cyan">${t.funding_z ?? 0}z OK</span></div>
-      <div class="shield-pill"><span>WEEK DD</span><span class="${c.week_ret_pct < -3 ? 'red' : 'green'}">${c.week_ret_pct}% / -5%</span></div>
+      <div class="shield-box"><span class="shield-k">MARKET REGIME</span><span class="shield-v ${regColor}">${t.crypto_regime || 'TAP SCAN'}</span></div>
+      <div class="shield-box"><span class="shield-k">DELTA/BIN BASIS</span><span class="shield-v green mono">${t.basis_diff_pct ?? 0}% OK</span></div>
+      <div class="shield-box"><span class="shield-k">FUNDING Z-SCORE</span><span class="shield-v cyan mono">${t.funding_z ?? 0}z OK</span></div>
+      <div class="shield-box"><span class="shield-k">WEEKLY DRAWDOWN</span><span class="shield-v mono ${c.week_ret_pct < -3 ? 'red' : 'green'}">${c.week_ret_pct}% / -5%</span></div>
     `;
 
     const sigs = STATE.recent_signals || [];
@@ -326,57 +448,58 @@ async function refresh() {
           <div class="grade-badge">${latest.grade || 'A'} · ${latest.score || 0}/100</div>
         </div>
         <div class="sub">${latest.reason}</div>
-        <div class="of-pill">Engine: ${latest.engine} · Maker 0.02% · 2.25R Direct SL/TP</div>
+        <div class="of-pill">⚡ ${latest.engine} · Maker 0.02% · 2.25R Direct SL/TP</div>
       </div>` : `
       <div class="sig-box">
         <div class="sig-top">
           <div class="sig-pair">5 Pairs Armed · 15m</div>
-          <div class="grade-badge" style="color:var(--cyan);border-color:rgba(56,189,248,0.4);background:rgba(56,189,248,0.12);">WATCHING</div>
+          <div class="grade-badge" style="color:var(--cyan);border-color:rgba(56,189,248,0.45);background:rgba(56,189,248,0.12);">RADAR ON</div>
         </div>
-        <div class="sub">Waiting for VWAP/EMA20 pullback + Delta ≥ 12% reclaim.</div>
-        <div class="of-pill">BTC · ETH · SOL · BNB · PAXG · Shields Active</div>
+        <div class="sub">Monitoring VWAP/EMA20 pullback + real taker CVD reclaim.</div>
+        <div class="of-pill">BTC · ETH · SOL · BNB · PAXG · V6 Shields Active</div>
       </div>`;
 
-    const niftyTxt = t.nifty_price ? `NIFTY ${Number(t.nifty_price).toLocaleString('en-IN')} · ${t.nifty_regime || ''}` : (t.nifty_regime || 'NSE SCANNING...');
+    const niftyTxt = t.nifty_price ? `NIFTY ${Number(t.nifty_price).toLocaleString('en-IN')} · ${t.nifty_regime || ''}` : 'TAP SCAN FOR LIVE NIFTY';
     document.getElementById('nseOverviewSub').textContent = `${niftyTxt} · BREADTH ${t.nse_breadth_pct ?? '-'}%`;
-    document.getElementById('lbYieldBadge').textContent = `Yield ₹${(STATE.nse_liquidbees_yield_inr || 0).toFixed(2)}`;
-    document.getElementById('nseRegime').textContent = `${t.nifty_regime || 'SCAN PENDING'} · Breadth ${t.nse_breadth_pct ?? '-'}%`;
+    document.getElementById('lbYieldBadge').textContent = `READY · ₹${(STATE.nse_liquidbees_yield_inr || 0).toFixed(2)}`;
+    document.getElementById('nseRegime').textContent = `${t.nifty_regime || 'SCAN READY'} · Breadth ${t.nse_breadth_pct ?? '-'}%`;
     document.getElementById('nseLiquid').textContent = `LIQUIDBEES Yield Earned: ₹${(STATE.nse_liquidbees_yield_inr || 0).toFixed(2)}`;
 
     const nsePos = (STATE.open_positions || []).filter(p => p.engine === 'NSE');
     const cPos = (STATE.open_positions || []).filter(p => p.engine === 'CRYPTO');
     const nseHtml = nsePos.length ? nsePos.map(p =>
-      `<div class="row"><b>${p.symbol}</b><span class="sub" style="margin:0;">(${p.grade || 'CNC'} · <span class="cyan">Forever SL ₹${p.sl_price}</span>)</span></div>`
-    ).join('') : '<div class="sub">Cash parked in LIQUIDBEES · Next Rebalance: Friday 3:15 PM IST</div>';
+      `<div class="row"><b>${p.symbol}</b><span class="sub mono" style="margin:0;">${p.grade || 'CNC'} · <span class="cyan">Forever SL ₹${p.sl_price}</span></span></div>`
+    ).join('') : '<div class="sub">Idle cash parked in LIQUIDBEES · Friday 3:15 PM IST Rotation</div>';
     document.getElementById('nseHoldingsOverview').innerHTML = nseHtml;
     document.getElementById('openNseList').innerHTML = nseHtml;
 
     document.getElementById('openCryptoList').innerHTML = cPos.length ? cPos.map(p =>
       `<div class="row"><div><b>${p.symbol}</b> <span class="${p.side==='LONG'?'green':'red'}">${p.side}</span><div class="sub">${p.grade||''}</div></div>
-       <div style="text-align:right">Entry $${p.entry_price}<div class="sub">SL $${p.sl_price}</div></div></div>`
+       <div class="mono" style="text-align:right">$${p.entry_price}<div class="sub">SL $${p.sl_price}</div></div></div>`
     ).join('') : '<div class="sub">No open crypto positions</div>';
 
     const g = STATE.live_gate;
     const pct = Math.min(100, Math.round((g.paper_trades / g.target_trades) * 100));
-    document.getElementById('gateTxt').textContent = `Paper: ${g.paper_trades} / ${g.target_trades} trades`;
-    document.getElementById('gatePf').textContent = `PF: ${g.profit_factor}`;
-    document.getElementById('gateBar').style.width = pct + '%';
-    document.getElementById('gateStatus').textContent = g.live_unlocked ? 'UNLOCKED — Eligible for Live Mode' : 'Locked until 30 paper trades + PF ≥ 1.20';
+    document.getElementById('gateRing').style.strokeDashoffset = 169.6 * (1 - pct / 100);
+    document.getElementById('gatePct').textContent = pct + '%';
+    document.getElementById('gateTxt').textContent = `${g.paper_trades} / ${g.target_trades} Paper`;
+    document.getElementById('gatePf').textContent = `PF ${g.profit_factor}`;
+    document.getElementById('gateStatus').textContent = g.live_unlocked ? 'UNLOCKED — Eligible for Live Mode' : 'Unlocks LIVE at 30 trades + PF ≥ 1.20 + DD ≤ 12%';
 
-    document.getElementById('signalFeed').innerHTML = sigs.length ? sigs.slice(0, 10).map(s =>
+    document.getElementById('signalFeed').innerHTML = sigs.length ? sigs.slice(0, 12).map(s =>
       `<div class="row"><div><b>${s.symbol}</b> · <span class="${s.action==='BLOCKED'?'amber':'green'}">${s.action}</span><div class="sub">${s.reason}</div></div>
-       <div class="shield-pill" style="padding:4px 8px;">${s.grade || '-'}</div></div>`
+       <div class="grade-badge" style="padding:3px 7px;">${s.grade || '-'}</div></div>`
     ).join('') : '<div class="sub">No signals logged yet</div>';
 
     const cTr = (STATE.recent_trades || []).filter(x => x.engine === 'CRYPTO');
     document.getElementById('cryptoTrades').innerHTML = cTr.length ? cTr.slice(0, 10).map(x =>
       `<div class="row"><div><b>${x.symbol}</b> (${x.side})<div class="sub">${x.reason}</div></div>
-       <div class="${x.net_pnl>=0?'green':'red'}">${x.net_pnl>=0?'+':''}$${x.net_pnl.toFixed(2)}</div></div>`
+       <div class="mono ${x.net_pnl>=0?'green':'red'}">${x.net_pnl>=0?'+':''}$${x.net_pnl.toFixed(2)}</div></div>`
     ).join('') : '<div class="sub">No closed trades yet</div>';
 
     const ah = STATE.api_health || {};
     document.getElementById('apiHealth').innerHTML = Object.entries(ah).map(([k,v]) =>
-      `<div class="shield-pill"><span>${k.toUpperCase()}</span><span class="${v==='OK'||v==='PAPER_READY'?'green':'red'}">${v}</span></div>`
+      `<div class="shield-box"><span class="shield-k">${k.toUpperCase()} API</span><span class="shield-v ${v==='OK'||v==='PAPER_READY'?'green':'red'}">${v}</span></div>`
     ).join('');
 
     const pend = STATE.pending_approvals || [];
@@ -391,26 +514,36 @@ async function refresh() {
 async function toggleKill() {
   if (!confirm(STATE.kill_switch ? 'Resume trading?' : 'Activate Emergency KILL Switch?')) return;
   await fetch('/api/kill', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pin: SAVED_PIN})});
+  toast(STATE.kill_switch ? '🟢 Trading Resumed' : '🚨 KILL Switch Activated');
   refresh();
 }
 async function toggleMode() {
   const next = STATE.mode === 'PAPER' ? 'LIVE' : 'PAPER';
   if (!confirm(`Switch to ${next} mode?`)) return;
   const r = await fetch('/api/mode', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pin: SAVED_PIN, mode: next})});
-  if (!r.ok) alert((await r.json()).detail || 'Error');
+  if (!r.ok) toast('🔒 ' + ((await r.json()).detail || 'Locked'));
+  else toast('🔄 Switched to ' + next + ' Mode');
   refresh();
 }
 async function approveItem(id, approve) {
   await fetch('/api/approve', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pin: SAVED_PIN, approval_id: id, approve})});
+  toast(approve ? '✅ Approved' : '⏭️ Skipped');
   refresh();
 }
-async function manualScan(engine) {
-  await fetch('/api/scan/' + engine, {method:'POST'});
-  refresh();
+async function manualScan(engine, btn) {
+  toast(`⚡ Scanning ${engine.toUpperCase()}...`);
+  if (btn) btn.disabled = true;
+  try {
+    await fetch('/api/scan/' + engine, {method:'POST'});
+    await refresh();
+    toast(`✅ ${engine.toUpperCase()} Scan Complete`);
+  } catch (e) { toast('⚠️ Scan Error'); }
+  if (btn) btn.disabled = false;
 }
 checkLock();
-if (SAVED_PIN) refresh();
+if (SAVED_PIN) { refresh(); fetchLiveTicker(); }
 setInterval(refresh, 15000);
+setInterval(fetchLiveTicker, 8000);
 </script>
 </body>
 </html>
