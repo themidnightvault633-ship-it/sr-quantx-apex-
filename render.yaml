@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: sr-quantx-apex-v6
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: TRADING_MODE
+        value: PAPER
+      - key: NSE_SEMI_AUTO
+        value: "false"
+      - key: CRYPTO_PAPER_CAPITAL_USD
+        value: "58.0"
+      - key: NSE_PAPER_CAPITAL_INR
+        value: "10000.0"
+      - key: DASHBOARD_PIN
+        sync: false
+      - key: DELTA_API_KEY
+        sync: false
+      - key: DELTA_API_SECRET
+        sync: false
+      - key: DHAN_CLIENT_ID
+        sync: false
+      - key: DHAN_ACCESS_TOKEN
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
