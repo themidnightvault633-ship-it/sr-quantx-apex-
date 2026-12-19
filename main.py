@@ -1,6 +1,5 @@
 import json
 import os
-import threading
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, HTTPException
@@ -47,16 +46,6 @@ def reset_daily_crypto_baseline() -> None:
         db.set_kv("crypto_week_start_usd", eq)
 
 
-def _startup_bootstrap() -> None:
-    """Runs once in background on boot so dashboard immediately shows live prices, regime, & telemetry."""
-    try:
-        brokers.run_reconciliation_watchdog()
-        crypto_engine.run_crypto_cycle()
-        nse_engine.run_nse_daily_cycle(force_rebalance=False)
-    except Exception:
-        pass
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
@@ -67,7 +56,6 @@ async def lifespan(app: FastAPI):
     scheduler.add_job(reset_daily_crypto_baseline, "cron", hour=0, minute=0, id="daily_reset")
     scheduler.add_job(tg.send_sunday_weekly_report, "cron", day_of_week="sun", hour=15, minute=30, id="sunday_report")
     scheduler.start()
-    threading.Thread(target=_startup_bootstrap, daemon=True).start()
     yield
     scheduler.shutdown(wait=False)
 
@@ -96,7 +84,7 @@ def _verify_pin(pin: str) -> None:
         raise HTTPException(status_code=403, detail="Invalid PIN")
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def serve_dashboard():
     with open(os.path.join(STATIC_DIR, "dashboard.html"), "r", encoding="utf-8") as f:
         return HTMLResponse(f.read())
@@ -107,7 +95,7 @@ def serve_manifest():
     return FileResponse(os.path.join(STATIC_DIR, "manifest.json"), media_type="application/manifest+json")
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health():
     return {"status": "ok", "version": "V6-HYBRID", "mode": db.get_kv("trading_mode", "PAPER")}
 
