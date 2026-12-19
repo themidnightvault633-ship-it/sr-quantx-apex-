@@ -8,143 +8,281 @@
 <title>SR QUANTX APEX V6 Hybrid</title>
 <style>
   :root {
-    --bg: #0B0F17; --card: #111827; --border: #1F2937;
+    --bg: #080C14; --card: #101726; --card2: #0D1422; --border: #1E293B;
     --text: #F8FAFC; --muted: #94A3B8;
-    --green: #10B981; --cyan: #38BDF8; --red: #EF4444; --amber: #F59E0B;
+    --green: #10B981; --cyan: #38BDF8; --blue: #3B82F6; --red: #EF4444; --amber: #F59E0B;
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
-  body { background: var(--bg); color: var(--text); padding-bottom: 76px; }
-  .wrap { max-width: 480px; margin: 0 auto; padding: 14px; }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
+  body { background: var(--bg); color: var(--text); padding-bottom: 80px; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 460px; margin: 0 auto; padding: 14px; }
+
+  #pinOverlay {
+    position: fixed; inset: 0; background: radial-gradient(circle at top, #131E33 0%, #080C14 70%);
+    z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px;
+  }
+  .pin-card {
+    width: 100%; max-width: 340px; background: rgba(16,23,38,0.95); border: 1px solid #1E293B;
+    border-radius: 20px; padding: 26px 22px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+  }
+  .pin-title { font-size: 16px; font-weight: 800; letter-spacing: 0.6px; margin-bottom: 4px; }
+  .pin-sub { font-size: 12px; color: var(--muted); margin-bottom: 18px; }
+  .pin-input {
+    width: 100%; text-align: center; font-size: 24px; letter-spacing: 10px; font-weight: 800;
+    background: #080C14; color: var(--text); border: 1px solid #334155; border-radius: 12px;
+    padding: 12px; outline: none; margin-bottom: 12px;
+  }
+  .pin-input:focus { border-color: var(--cyan); }
+  .pin-err { font-size: 12px; color: var(--red); min-height: 18px; margin-bottom: 8px; }
+
   .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-  .brand { font-size: 16px; font-weight: 800; letter-spacing: 0.4px; }
-  .top-actions { display: flex; gap: 8px; align-items: center; }
-  .pill { font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); cursor: pointer; }
-  .pill-paper { background: rgba(16,185,129,0.14); color: var(--green); border-color: rgba(16,185,129,0.4); }
-  .pill-live { background: rgba(56,189,248,0.14); color: var(--cyan); border-color: rgba(56,189,248,0.4); }
-  .pill-kill { background: var(--red); color: #fff; border: none; }
+  .brand { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 800; letter-spacing: 0.4px; }
+  .brand-chev { color: var(--cyan); font-weight: 900; }
+  .top-actions { display: flex; gap: 6px; align-items: center; }
+  .pill { font-size: 10px; font-weight: 800; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border); cursor: pointer; letter-spacing: 0.4px; }
+  .pill-paper { background: rgba(16,185,129,0.14); color: var(--green); border-color: rgba(16,185,129,0.45); }
+  .pill-live { background: rgba(56,189,248,0.16); color: var(--cyan); border-color: rgba(56,189,248,0.5); }
+  .pill-kill { background: linear-gradient(135deg, #DC2626, #B91C1C); color: #fff; border: none; padding: 6px 12px; }
+  .pill-lock { background: #111827; color: var(--muted); padding: 6px 8px; }
+
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
-  .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 6px; }
-  .val { font-size: 22px; font-weight: 800; }
+  .card {
+    background: linear-gradient(180deg, #11192A 0%, #0D1422 100%);
+    border: 1px solid var(--border); border-radius: 16px; padding: 14px; margin-bottom: 12px;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+  }
+  .card-hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .label { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+  .val { font-size: 24px; font-weight: 800; letter-spacing: -0.4px; }
   .sub { font-size: 12px; margin-top: 4px; color: var(--muted); }
   .green { color: var(--green); } .cyan { color: var(--cyan); } .red { color: var(--red); } .amber { color: var(--amber); }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  .chip { font-size: 11px; padding: 5px 9px; border-radius: 8px; background: #0F172A; border: 1px solid var(--border); }
+
+  .shields-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .shield-pill {
+    background: #090E18; border: 1px solid #1E293B; border-radius: 10px;
+    padding: 8px 10px; font-size: 11px; font-weight: 700; display: flex; justify-content: space-between; align-items: center;
+  }
+
+  .sig-box { background: #090E18; border: 1px solid #1E293B; border-radius: 12px; padding: 12px; }
+  .sig-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .sig-pair { font-size: 15px; font-weight: 800; }
+  .grade-badge {
+    font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 8px;
+    background: rgba(16,185,129,0.16); color: var(--green); border: 1px solid rgba(16,185,129,0.45);
+  }
+  .of-pill {
+    display: inline-block; margin-top: 8px; font-size: 11px; font-weight: 600;
+    padding: 5px 10px; border-radius: 999px; background: #111827; border: 1px solid #1F2937; color: #CBD5E1;
+  }
+  .liquid-bar {
+    margin-top: 10px; padding: 9px 12px; border-radius: 10px; font-size: 11px; font-weight: 700;
+    background: rgba(59,130,246,0.14); border: 1px solid rgba(59,130,246,0.4); color: #93C5FD;
+    display: flex; align-items: center; justify-content: space-between;
+  }
   .row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid #1E293B; font-size: 13px; }
   .row:last-child { border-bottom: none; }
   .bar-bg { height: 7px; background: #1E293B; border-radius: 99px; overflow: hidden; margin: 8px 0; }
-  .bar-fill { height: 100%; background: linear-gradient(90deg, var(--green), var(--cyan)); }
-  .btn { width: 100%; padding: 11px; border-radius: 10px; border: 1px solid var(--border); background: #1E293B; color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer; margin-top: 8px; }
-  .btn-primary { background: rgba(56,189,248,0.16); border-color: var(--cyan); color: var(--cyan); }
+  .bar-fill { height: 100%; background: linear-gradient(90deg, var(--green), var(--cyan)); transition: width 0.3s; }
+  .btn { width: 100%; padding: 11px; border-radius: 11px; border: 1px solid var(--border); background: #1E293B; color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer; margin-top: 8px; }
+  .btn-primary { background: rgba(56,189,248,0.15); border-color: rgba(56,189,248,0.5); color: var(--cyan); }
   .tab-pane { display: none; } .tab-pane.active { display: block; }
-  .nav { position: fixed; bottom: 0; left: 0; right: 0; background: #0D1320; border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(4, 1fr); max-width: 480px; margin: 0 auto; }
-  .nav button { background: none; border: none; color: var(--muted); padding: 12px 4px; font-size: 11px; font-weight: 700; cursor: pointer; }
+
+  .nav {
+    position: fixed; bottom: 0; left: 0; right: 0; background: rgba(11,16,28,0.96); backdrop-filter: blur(10px);
+    border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(4, 1fr);
+    max-width: 460px; margin: 0 auto; z-index: 100;
+  }
+  .nav button {
+    background: none; border: none; color: var(--muted); padding: 9px 4px 10px;
+    font-size: 10px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  }
   .nav button.active { color: var(--green); border-top: 2px solid var(--green); }
+  .nav svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; }
 </style>
 </head>
 <body>
+
+<div id="pinOverlay">
+  <div class="pin-card">
+    <div style="font-size:28px;margin-bottom:8px;">🔐</div>
+    <div class="pin-title">SR QUANTX APEX V6</div>
+    <div class="pin-sub">Enter your Dashboard PIN to unlock</div>
+    <input id="pinField" class="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="••••" onkeydown="if(event.key==='Enter')unlockPin()">
+    <div id="pinErr" class="pin-err"></div>
+    <button class="btn btn-primary" onclick="unlockPin()">Unlock Terminal</button>
+  </div>
+</div>
+
 <div class="wrap">
   <div class="topbar">
-    <div class="brand">SR QUANTX APEX V6</div>
+    <div class="brand"><span class="brand-chev">≫</span> SR QUANTX APEX V6</div>
     <div class="top-actions">
-      <button id="modeBtn" class="pill pill-paper" onclick="toggleMode()">● PAPER</button>
+      <button id="modeBtn" class="pill pill-paper" onclick="toggleMode()">● PAPER MODE</button>
       <button id="killBtn" class="pill pill-kill" onclick="toggleKill()">KILL</button>
+      <button class="pill pill-lock" onclick="lockNow()" title="Lock">🔒</button>
     </div>
   </div>
 
-  <!-- TAB 1: OVERVIEW -->
   <div id="tab-overview" class="tab-pane active">
     <div class="grid2">
       <div class="card" style="margin-bottom:0">
-        <div class="label">Crypto · Delta India</div>
+        <div class="label">🪙 CRYPTO · DELTA</div>
         <div id="cEq" class="val">$58.00</div>
-        <div id="cSub" class="sub green">Day: 0.00%</div>
+        <div id="cSub" class="sub green">Day +0.00% · DD 0%</div>
       </div>
       <div class="card" style="margin-bottom:0">
-        <div class="label">NSE · DhanHQ CNC</div>
+        <div class="label">📊 NSE · DHANHQ</div>
         <div id="nEq" class="val">₹10,000</div>
-        <div id="nSub" class="sub cyan">Tier: &lt;₹25K</div>
+        <div id="nSub" class="sub cyan">&lt;₹25K · 3 Slots</div>
       </div>
     </div>
 
     <div class="card">
-      <div class="label">Intelligence &amp; V6 Safety Shields</div>
-      <div class="chips" id="shieldChips"></div>
+      <div class="card-hd">
+        <div class="label">🛡️ INTELLIGENCE &amp; V6 SHIELDS</div>
+        <span id="btcLiveBadge" class="sub cyan" style="margin:0;font-weight:700;">BTC —</span>
+      </div>
+      <div class="shields-grid" id="shieldGrid"></div>
     </div>
 
     <div class="card">
-      <div class="label">30-Trade Live Readiness Gate</div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;">
-        <span id="gateTxt">Paper: 0 / 30 trades</span>
-        <span id="gatePf" class="cyan">PF: 0.00</span>
+      <div class="card-hd">
+        <div class="label">📡 LIVE SIGNAL SCANNER</div>
+        <button class="pill pill-lock" onclick="manualScan('crypto')" style="font-size:10px;padding:3px 8px;">↻ Scan</button>
       </div>
+      <div id="liveSignalCard">
+        <div class="sig-box"><div class="sub">Scanning 5 Delta India pairs (15m)...</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd">
+        <div class="label">🔄 NSE DHANHQ · CNC ROTATION</div>
+        <button class="pill pill-lock" onclick="manualScan('nse')" style="font-size:10px;padding:3px 8px;">↻ Scan</button>
+      </div>
+      <div id="nseOverviewSub" class="sub" style="margin-top:0;margin-bottom:8px;">NIFTY EMA100 · BREADTH —%</div>
+      <div id="nseHoldingsOverview"><div class="sub">No active NSE holdings yet (Friday Rebalance)</div></div>
+      <div class="liquid-bar">
+        <span>🔄 LIQUIDBEES T+1 Auto-Sweep: READY</span>
+        <span id="lbYieldBadge">₹0.00</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd">
+        <div class="label">🎯 30-TRADE LIVE READINESS GATE</div>
+        <span id="gatePf" class="cyan" style="font-size:12px;font-weight:700;">PF: 0.00</span>
+      </div>
+      <div id="gateTxt" style="font-size:12px;">Paper: 0 / 30 trades</div>
       <div class="bar-bg"><div id="gateBar" class="bar-fill" style="width:0%"></div></div>
       <div class="sub" id="gateStatus">Locked until 30 paper trades + PF ≥ 1.20</div>
     </div>
-
-    <div class="card">
-      <div class="label">Open Positions</div>
-      <div id="openPosList"><div class="sub">No active positions</div></div>
-    </div>
-
-    <div class="card">
-      <div class="label">Live Signal &amp; Why-Blocked Feed</div>
-      <div id="signalFeed"><div class="sub">Waiting for next 15m/EOD scan...</div></div>
-    </div>
   </div>
 
-  <!-- TAB 2: DELTA 24/7 -->
   <div id="tab-crypto" class="tab-pane">
     <div class="card">
-      <div class="label">Crypto Engine (V5 Core + V6 Shields)</div>
-      <div class="sub">Pairs: BTCUSD, ETHUSD, SOLUSD, BNBUSD, PAXGUSD (15m)</div>
-      <div class="sub" style="margin-top:6px;">Backtest Reference (60d): $58 → $77.09 (+32.91% | PF 1.43 | DD 8.73%)</div>
+      <div class="label">⚡ CRYPTO ENGINE · DELTA INDIA (15M)</div>
+      <div class="sub">Pairs: BTCUSD, ETHUSD, SOLUSD, BNBUSD, PAXGUSD</div>
+      <div class="sub" style="margin-top:6px;">60d Backtest Benchmark: <b class="green">$58 → $77.09 (+32.91% | PF 1.43 | DD 8.73%)</b></div>
       <button class="btn btn-primary" onclick="manualScan('crypto')">Run Crypto 15m Scan Now</button>
     </div>
     <div class="card">
-      <div class="label">Recent Crypto Trades</div>
+      <div class="label">OPEN CRYPTO POSITIONS</div>
+      <div id="openCryptoList"><div class="sub">No open crypto positions</div></div>
+    </div>
+    <div class="card">
+      <div class="label">LIVE SIGNAL &amp; WHY-BLOCKED LOG</div>
+      <div id="signalFeed"><div class="sub">No signals logged yet</div></div>
+    </div>
+    <div class="card">
+      <div class="label">CLOSED CRYPTO TRADES</div>
       <div id="cryptoTrades"><div class="sub">No closed trades yet</div></div>
     </div>
   </div>
 
-  <!-- TAB 3: NSE DHANHQ -->
   <div id="tab-nse" class="tab-pane">
     <div class="card">
-      <div class="label">NSE DhanHQ · Institutional Rotation</div>
-      <div id="nseRegime" class="val" style="font-size:16px;">Loading...</div>
-      <div id="nseLiquid" class="sub cyan" style="margin-top:6px;">LIQUIDBEES T+1 Auto-Sweep: READY</div>
-      <div class="sub" style="margin-top:6px;">Backtest Reference (4.4y): ₹10,000 → ₹17,626 (+76.26% | PF 2.11)</div>
+      <div class="label">🇮🇳 NSE DHANHQ · INSTITUTIONAL ROTATION</div>
+      <div id="nseRegime" class="val" style="font-size:16px;margin-top:4px;">Loading...</div>
+      <div id="nseLiquid" class="sub cyan" style="margin-top:6px;">LIQUIDBEES Yield: ₹0.00</div>
+      <div class="sub" style="margin-top:6px;">4.4y Backtest Benchmark: <b class="cyan">₹10,000 → ₹17,626 (+76.26% | PF 2.11)</b></div>
       <button class="btn btn-primary" onclick="manualScan('nse')">Run NSE EOD Scan Now</button>
     </div>
     <div class="card" id="pendingBox" style="display:none;">
-      <div class="label amber">Pending Semi-Auto Approvals</div>
+      <div class="label amber">PENDING SEMI-AUTO APPROVALS</div>
       <div id="pendingList"></div>
+    </div>
+    <div class="card">
+      <div class="label">OPEN NSE HOLDINGS (-15% FOREVER SL)</div>
+      <div id="openNseList"><div class="sub">No open NSE holdings</div></div>
     </div>
   </div>
 
-  <!-- TAB 4: TELEGRAM & LEDGER -->
   <div id="tab-tg" class="tab-pane">
     <div class="card">
-      <div class="label">API &amp; Watchdog Health</div>
-      <div id="apiHealth" class="chips"></div>
+      <div class="label">🩺 API &amp; WATCHDOG HEALTH</div>
+      <div id="apiHealth" class="shields-grid" style="margin-top:8px;"></div>
     </div>
     <div class="card">
-      <div class="label">Tax Ledger &amp; Backup</div>
-      <div class="sub">Every trade logs exact Delta India GST &amp; DhanHQ STT/DP charges.</div>
+      <div class="label">📄 TAX &amp; TRADE LEDGER (CSV)</div>
+      <div class="sub">Logs exact Delta India 18% GST &amp; DhanHQ STT/DP charges.</div>
       <button class="btn btn-primary" onclick="window.location.href='/api/tax_csv'">Download Tax CSV Ledger</button>
     </div>
   </div>
 </div>
 
 <div class="nav">
-  <button class="active" onclick="showTab('overview', this)">Overview</button>
-  <button onclick="showTab('crypto', this)">Delta 24/7</button>
-  <button onclick="showTab('nse', this)">NSE DhanHQ</button>
-  <button onclick="showTab('tg', this)">Telegram</button>
+  <button class="active" onclick="showTab('overview', this)">
+    <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+    Overview
+  </button>
+  <button onclick="showTab('crypto', this)">
+    <svg viewBox="0 0 24 24"><path d="M12 2L2 19h20L12 2z"/></svg>
+    Delta 24/7
+  </button>
+  <button onclick="showTab('nse', this)">
+    <svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 14l4-4 4 3 5-6"/></svg>
+    NSE DhanHQ
+  </button>
+  <button onclick="showTab('tg', this)">
+    <svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+    System
+  </button>
 </div>
 
 <script>
 let STATE = {};
+let SAVED_PIN = sessionStorage.getItem('apex_pin') || '';
+
+function checkLock() {
+  document.getElementById('pinOverlay').style.display = SAVED_PIN ? 'none' : 'flex';
+}
+async function unlockPin() {
+  const val = document.getElementById('pinField').value.trim();
+  const errEl = document.getElementById('pinErr');
+  errEl.textContent = '';
+  if (!val) { errEl.textContent = 'Please enter PIN'; return; }
+  try {
+    const r = await fetch('/api/verify_pin', {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({pin: val})
+    });
+    if (r.ok) {
+      SAVED_PIN = val;
+      sessionStorage.setItem('apex_pin', val);
+      document.getElementById('pinField').value = '';
+      checkLock();
+      refresh();
+    } else {
+      errEl.textContent = 'Wrong PIN! Check Render DASHBOARD_PIN';
+    }
+  } catch (e) {
+    errEl.textContent = 'Server connecting... try again';
+  }
+}
+function lockNow() {
+  SAVED_PIN = '';
+  sessionStorage.removeItem('apex_pin');
+  checkLock();
+}
 function showTab(id, btn) {
   document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
@@ -152,11 +290,12 @@ function showTab(id, btn) {
   btn.classList.add('active');
 }
 async function refresh() {
+  if (!SAVED_PIN) return;
   try {
     const r = await fetch('/api/state');
     STATE = await r.json();
     const mBtn = document.getElementById('modeBtn');
-    mBtn.textContent = '● ' + STATE.mode;
+    mBtn.textContent = '● ' + STATE.mode + ' MODE';
     mBtn.className = 'pill ' + (STATE.mode === 'LIVE' ? 'pill-live' : 'pill-paper');
     document.getElementById('killBtn').textContent = STATE.kill_switch ? 'HALTED' : 'KILL';
 
@@ -168,15 +307,54 @@ async function refresh() {
     const nEq = t.nse_equity_inr || STATE.nse_cash_inr;
     document.getElementById('nEq').textContent = '₹' + Math.round(nEq).toLocaleString('en-IN');
     document.getElementById('nSub').textContent = t.nse_tier || '<₹25K Starter';
+    document.getElementById('btcLiveBadge').textContent = t.btc_price ? `BTC $${Number(t.btc_price).toLocaleString()}` : 'BTC Scanning...';
+
+    const regColor = t.crypto_regime === 'TRENDING' ? 'green' : 'amber';
+    document.getElementById('shieldGrid').innerHTML = `
+      <div class="shield-pill"><span>REGIME</span><span class="${regColor}">${t.crypto_regime || 'SCANNING'}</span></div>
+      <div class="shield-pill"><span>BASIS</span><span class="green">${t.basis_diff_pct ?? 0}% OK</span></div>
+      <div class="shield-pill"><span>FUNDING</span><span class="cyan">${t.funding_z ?? 0}z OK</span></div>
+      <div class="shield-pill"><span>WEEK DD</span><span class="${c.week_ret_pct < -3 ? 'red' : 'green'}">${c.week_ret_pct}% / -5%</span></div>
+    `;
+
+    const sigs = STATE.recent_signals || [];
+    const latest = sigs[0];
+    document.getElementById('liveSignalCard').innerHTML = latest ? `
+      <div class="sig-box">
+        <div class="sig-top">
+          <div class="sig-pair">${latest.symbol} · <span class="${latest.action==='BLOCKED'?'amber':'green'}">${latest.action}</span></div>
+          <div class="grade-badge">${latest.grade || 'A'} · ${latest.score || 0}/100</div>
+        </div>
+        <div class="sub">${latest.reason}</div>
+        <div class="of-pill">Engine: ${latest.engine} · Maker 0.02% · 2.25R Direct SL/TP</div>
+      </div>` : `
+      <div class="sig-box">
+        <div class="sig-top">
+          <div class="sig-pair">5 Pairs Armed · 15m</div>
+          <div class="grade-badge" style="color:var(--cyan);border-color:rgba(56,189,248,0.4);background:rgba(56,189,248,0.12);">WATCHING</div>
+        </div>
+        <div class="sub">Waiting for VWAP/EMA20 pullback + Delta ≥ 12% reclaim.</div>
+        <div class="of-pill">BTC · ETH · SOL · BNB · PAXG · Shields Active</div>
+      </div>`;
+
+    const niftyTxt = t.nifty_price ? `NIFTY ${Number(t.nifty_price).toLocaleString('en-IN')} · ${t.nifty_regime || ''}` : (t.nifty_regime || 'NSE SCANNING...');
+    document.getElementById('nseOverviewSub').textContent = `${niftyTxt} · BREADTH ${t.nse_breadth_pct ?? '-'}%`;
+    document.getElementById('lbYieldBadge').textContent = `Yield ₹${(STATE.nse_liquidbees_yield_inr || 0).toFixed(2)}`;
     document.getElementById('nseRegime').textContent = `${t.nifty_regime || 'SCAN PENDING'} · Breadth ${t.nse_breadth_pct ?? '-'}%`;
     document.getElementById('nseLiquid').textContent = `LIQUIDBEES Yield Earned: ₹${(STATE.nse_liquidbees_yield_inr || 0).toFixed(2)}`;
 
-    document.getElementById('shieldChips').innerHTML = `
-      <span class="chip">REGIME: <b class="green">${t.crypto_regime || 'INIT'}</b></span>
-      <span class="chip">BASIS: <b class="green">${t.basis_diff_pct ?? 0}%</b></span>
-      <span class="chip">FUNDING: <b class="cyan">${t.funding_z ?? 0}z</b></span>
-      <span class="chip">WEEK DD: <b class="${c.week_ret_pct < -3 ? 'red' : 'green'}">${c.week_ret_pct}% / -5%</b></span>
-    `;
+    const nsePos = (STATE.open_positions || []).filter(p => p.engine === 'NSE');
+    const cPos = (STATE.open_positions || []).filter(p => p.engine === 'CRYPTO');
+    const nseHtml = nsePos.length ? nsePos.map(p =>
+      `<div class="row"><b>${p.symbol}</b><span class="sub" style="margin:0;">(${p.grade || 'CNC'} · <span class="cyan">Forever SL ₹${p.sl_price}</span>)</span></div>`
+    ).join('') : '<div class="sub">Cash parked in LIQUIDBEES · Next Rebalance: Friday 3:15 PM IST</div>';
+    document.getElementById('nseHoldingsOverview').innerHTML = nseHtml;
+    document.getElementById('openNseList').innerHTML = nseHtml;
+
+    document.getElementById('openCryptoList').innerHTML = cPos.length ? cPos.map(p =>
+      `<div class="row"><div><b>${p.symbol}</b> <span class="${p.side==='LONG'?'green':'red'}">${p.side}</span><div class="sub">${p.grade||''}</div></div>
+       <div style="text-align:right">Entry $${p.entry_price}<div class="sub">SL $${p.sl_price}</div></div></div>`
+    ).join('') : '<div class="sub">No open crypto positions</div>';
 
     const g = STATE.live_gate;
     const pct = Math.min(100, Math.round((g.paper_trades / g.target_trades) * 100));
@@ -185,28 +363,20 @@ async function refresh() {
     document.getElementById('gateBar').style.width = pct + '%';
     document.getElementById('gateStatus').textContent = g.live_unlocked ? 'UNLOCKED — Eligible for Live Mode' : 'Locked until 30 paper trades + PF ≥ 1.20';
 
-    const posEl = document.getElementById('openPosList');
-    posEl.innerHTML = STATE.open_positions.length ? STATE.open_positions.map(p =>
-      `<div class="row"><div><b>${p.symbol}</b> <span class="${p.side==='LONG'?'green':'red'}">${p.side}</span><div class="sub">${p.engine} · ${p.grade||''}</div></div>
-       <div style="text-align:right">Entry ${p.entry_price}<div class="sub">SL ${p.sl_price}</div></div></div>`
-    ).join('') : '<div class="sub">No active positions</div>';
-
-    const sigEl = document.getElementById('signalFeed');
-    sigEl.innerHTML = STATE.recent_signals.length ? STATE.recent_signals.slice(0, 8).map(s =>
+    document.getElementById('signalFeed').innerHTML = sigs.length ? sigs.slice(0, 10).map(s =>
       `<div class="row"><div><b>${s.symbol}</b> · <span class="${s.action==='BLOCKED'?'amber':'green'}">${s.action}</span><div class="sub">${s.reason}</div></div>
-       <div class="chip">${s.grade || '-'}</div></div>`
-    ).join('') : '<div class="sub">Waiting for scan...</div>';
+       <div class="shield-pill" style="padding:4px 8px;">${s.grade || '-'}</div></div>`
+    ).join('') : '<div class="sub">No signals logged yet</div>';
 
-    const trEl = document.getElementById('cryptoTrades');
-    const cTr = STATE.recent_trades.filter(x => x.engine === 'CRYPTO');
-    trEl.innerHTML = cTr.length ? cTr.slice(0, 10).map(x =>
+    const cTr = (STATE.recent_trades || []).filter(x => x.engine === 'CRYPTO');
+    document.getElementById('cryptoTrades').innerHTML = cTr.length ? cTr.slice(0, 10).map(x =>
       `<div class="row"><div><b>${x.symbol}</b> (${x.side})<div class="sub">${x.reason}</div></div>
        <div class="${x.net_pnl>=0?'green':'red'}">${x.net_pnl>=0?'+':''}$${x.net_pnl.toFixed(2)}</div></div>`
     ).join('') : '<div class="sub">No closed trades yet</div>';
 
     const ah = STATE.api_health || {};
     document.getElementById('apiHealth').innerHTML = Object.entries(ah).map(([k,v]) =>
-      `<span class="chip">${k.toUpperCase()}: <b class="${v==='OK'||v==='PAPER_READY'?'green':'red'}">${v}</b></span>`
+      `<div class="shield-pill"><span>${k.toUpperCase()}</span><span class="${v==='OK'||v==='PAPER_READY'?'green':'red'}">${v}</span></div>`
     ).join('');
 
     const pend = STATE.pending_approvals || [];
@@ -219,31 +389,27 @@ async function refresh() {
   } catch (e) {}
 }
 async function toggleKill() {
-  const pin = prompt('Enter 4-digit DASHBOARD_PIN:');
-  if (!pin) return;
-  await fetch('/api/kill', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pin})});
+  if (!confirm(STATE.kill_switch ? 'Resume trading?' : 'Activate Emergency KILL Switch?')) return;
+  await fetch('/api/kill', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pin: SAVED_PIN})});
   refresh();
 }
 async function toggleMode() {
   const next = STATE.mode === 'PAPER' ? 'LIVE' : 'PAPER';
-  const pin = prompt(`Switch to ${next}? Enter 4-digit DASHBOARD_PIN:`);
-  if (!pin) return;
-  const r = await fetch('/api/mode', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pin, mode: next})});
+  if (!confirm(`Switch to ${next} mode?`)) return;
+  const r = await fetch('/api/mode', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pin: SAVED_PIN, mode: next})});
   if (!r.ok) alert((await r.json()).detail || 'Error');
   refresh();
 }
 async function approveItem(id, approve) {
-  const pin = prompt('Enter 4-digit DASHBOARD_PIN:');
-  if (!pin) return;
-  await fetch('/api/approve', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pin, approval_id: id, approve})});
+  await fetch('/api/approve', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pin: SAVED_PIN, approval_id: id, approve})});
   refresh();
 }
 async function manualScan(engine) {
-  alert(`Running ${engine.toUpperCase()} scan...`);
   await fetch('/api/scan/' + engine, {method:'POST'});
   refresh();
 }
-refresh();
+checkLock();
+if (SAVED_PIN) refresh();
 setInterval(refresh, 15000);
 </script>
 </body>
