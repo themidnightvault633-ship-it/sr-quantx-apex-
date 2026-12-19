@@ -1,0 +1,9 @@
+{
+  "name": "SR QUANTX APEX V6 Hybrid",
+  "short_name": "APEX V6",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B0F17",
+  "theme_color": "#0B0F17",
+  "orientation": "portrait"
+}
