@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, HTTPException
@@ -46,21 +47,27 @@ def reset_daily_crypto_baseline() -> None:
         db.set_kv("crypto_week_start_usd", eq)
 
 
+def _startup_bootstrap() -> None:
+    """Runs once in background on boot so dashboard immediately shows live prices, regime, & telemetry."""
+    try:
+        brokers.run_reconciliation_watchdog()
+        crypto_engine.run_crypto_cycle()
+        nse_engine.run_nse_daily_cycle(force_rebalance=False)
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
-    # Crypto: every 15m (at :00:15, :15:15, :30:15, :45:15 UTC)
     scheduler.add_job(crypto_engine.run_crypto_cycle, "cron", minute="0,15,30,45", second="15", id="crypto_15m")
-    # NSE: Mon-Fri 3:15 PM IST = 09:45 UTC
     scheduler.add_job(nse_engine.run_nse_daily_cycle, "cron", day_of_week="mon-fri", hour=9, minute=45, id="nse_daily")
-    # 5-Minute Reconciliation Watchdog
     scheduler.add_job(brokers.run_reconciliation_watchdog, "interval", minutes=5, id="watchdog_5m")
-    # Telegram Command Poller (every 10s)
     scheduler.add_job(tg.poll_commands, "interval", seconds=10, kwargs={"on_approve_cb": handle_approval, "on_kill_cb": activate_kill_switch}, id="tg_poll")
-    # Daily UTC Midnight Reset & Sunday 9 PM IST (15:30 UTC) Weekly Report
     scheduler.add_job(reset_daily_crypto_baseline, "cron", hour=0, minute=0, id="daily_reset")
     scheduler.add_job(tg.send_sunday_weekly_report, "cron", day_of_week="sun", hour=15, minute=30, id="sunday_report")
     scheduler.start()
+    threading.Thread(target=_startup_bootstrap, daemon=True).start()
     yield
     scheduler.shutdown(wait=False)
 
@@ -75,7 +82,7 @@ class PinRequest(BaseModel):
 
 class ModeRequest(BaseModel):
     pin: str
-    mode: str  # PAPER | LIVE
+    mode: str
 
 
 class ApprovalRequest(BaseModel):
@@ -85,8 +92,8 @@ class ApprovalRequest(BaseModel):
 
 
 def _verify_pin(pin: str) -> None:
-    if pin != config.DASHBOARD_PIN:
-        raise HTTPException(status_code=403, detail="Invalid 4-digit PIN")
+    if str(pin).strip() != str(config.DASHBOARD_PIN).strip():
+        raise HTTPException(status_code=403, detail="Invalid PIN")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -103,6 +110,12 @@ def serve_manifest():
 @app.get("/health")
 def health():
     return {"status": "ok", "version": "V6-HYBRID", "mode": db.get_kv("trading_mode", "PAPER")}
+
+
+@app.post("/api/verify_pin")
+def api_verify_pin(req: PinRequest):
+    _verify_pin(req.pin)
+    return {"ok": True}
 
 
 @app.get("/api/state")
