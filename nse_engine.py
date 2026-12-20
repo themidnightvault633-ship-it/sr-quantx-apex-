@@ -1,10 +1,9 @@
 import json
+import math
 import urllib.parse
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List
-import numpy as np
-import pandas as pd
+from typing import Dict, List, Optional
 import requests
 import config
 import database as db
@@ -17,41 +16,107 @@ SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": config.USER_AGENT, "Accept": "application/json"})
 
 
-def fetch_yahoo_daily(symbol: str, range_str: str = "1y") -> pd.DataFrame:
+def _ewm_alpha(vals: List[float], alpha: float) -> List[float]:
+    if not vals:
+        return []
+    out = [vals[0]]
+    one_m = 1.0 - alpha
+    for x in vals[1:]:
+        out.append(alpha * x + one_m * out[-1])
+    return out
+
+
+def _ema(vals: List[float], span: int) -> List[float]:
+    return _ewm_alpha(vals, 2.0 / (span + 1.0))
+
+
+def fetch_yahoo_daily(symbol: str, range_str: str = "1y") -> Optional[Dict]:
     enc = urllib.parse.quote(symbol)
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{enc}?interval=1d&range={range_str}"
     r = SESSION.get(url, timeout=15)
     r.raise_for_status()
     res = r.json()["chart"]["result"][0]
+    ts_list = res.get("timestamp", [])
     q = res["indicators"]["quote"][0]
-    df = pd.DataFrame({
-        "ts": pd.to_datetime(res["timestamp"], unit="s", utc=True).tz_convert(IST).normalize(),
-        "open": q.get("open"), "high": q.get("high"), "low": q.get("low"),
-        "close": q.get("close"), "volume": q.get("volume"),
-    }).dropna(subset=["open", "high", "low", "close"]).drop_duplicates(subset=["ts"]).reset_index(drop=True)
-    for c in ["open", "high", "low", "close", "volume"]:
-        df[c] = df[c].fillna(0.0).astype(float)
+    opens = q.get("open", [])
+    highs = q.get("high", [])
+    lows = q.get("low", [])
+    closes = q.get("close", [])
+    vols = q.get("volume", [])
 
-    prev_c = df["close"].shift(1)
-    tr = pd.concat([df["high"] - df["low"], (df["high"] - prev_c).abs(), (df["low"] - prev_c).abs()], axis=1).max(axis=1)
-    df["atr_pct"] = (tr.ewm(alpha=1 / 14, adjust=False).mean() / df["close"]) * 100.0
+    seen_dates = set()
+    bars: List[Dict] = []
+    for i in range(len(ts_list)):
+        o, h, l, c = opens[i], highs[i], lows[i], closes[i]
+        v = vols[i] if i < len(vols) and vols[i] is not None else 0.0
+        if o is None or h is None or l is None or c is None:
+            continue
+        d = datetime.fromtimestamp(int(ts_list[i]), tz=IST).date()
+        if d in seen_dates:
+            continue
+        seen_dates.add(d)
+        bars.append({"open": float(o), "high": float(h), "low": float(l), "close": float(c), "volume": float(v)})
 
-    hl = (df["high"] - df["low"]).replace(0, np.nan)
-    clv = (((df["close"] - df["low"]) - (df["high"] - df["close"])) / hl).fillna(0.0)
-    df["cmf20"] = ((clv * df["volume"]).rolling(20, min_periods=10).sum() / df["volume"].rolling(20, min_periods=10).sum().replace(0, np.nan)).fillna(0.0)
-    up_v = np.where(df["close"] >= df["open"], df["volume"], 0.0)
-    dn_v = np.where(df["close"] < df["open"], df["volume"], 0.0)
-    df["up_dn_vol"] = (pd.Series(up_v).rolling(20).sum() / pd.Series(dn_v).rolling(20).sum().replace(0, np.nan)).fillna(1.0)
+    n = len(bars)
+    if n < 20:
+        return None
 
-    df["ret_63"] = df["close"].pct_change(63)
-    df["ret_126"] = df["close"].pct_change(126)
-    df["vol_63"] = df["close"].pct_change().rolling(63).std() * np.sqrt(252)
-    df["inst_score"] = ((0.6 * df["ret_63"] + 0.4 * df["ret_126"]) / df["vol_63"].replace(0, np.nan)) + (0.5 * df["cmf20"])
+    c_arr = [b["close"] for b in bars]
+    h_arr = [b["high"] for b in bars]
+    l_arr = [b["low"] for b in bars]
 
-    df["ema50"] = df["close"].ewm(span=50, adjust=False).mean()
-    df["ema100"] = df["close"].ewm(span=100, adjust=False).mean()
-    df["ema200"] = df["close"].ewm(span=200, adjust=False).mean()
-    return df
+    tr = [h_arr[0] - l_arr[0]]
+    for i in range(1, n):
+        tr.append(max(h_arr[i] - l_arr[i], abs(h_arr[i] - c_arr[i - 1]), abs(l_arr[i] - c_arr[i - 1])))
+    atr14 = _ewm_alpha(tr, 1.0 / 14.0)[-1]
+    atr_pct = (atr14 / c_arr[-1] * 100.0) if c_arr[-1] > 0 else 0.0
+
+    w20 = bars[-20:]
+    clv_vol_sum = 0.0
+    vol20_sum = 0.0
+    up_v_sum = 0.0
+    dn_v_sum = 0.0
+    for b in w20:
+        hl = b["high"] - b["low"]
+        clv = (((b["close"] - b["low"]) - (b["high"] - b["close"])) / hl) if hl > 1e-12 else 0.0
+        clv_vol_sum += clv * b["volume"]
+        vol20_sum += b["volume"]
+        if b["close"] >= b["open"]:
+            up_v_sum += b["volume"]
+        else:
+            dn_v_sum += b["volume"]
+    cmf20 = (clv_vol_sum / vol20_sum) if vol20_sum > 0 else 0.0
+    up_dn_vol = (up_v_sum / dn_v_sum) if dn_v_sum > 0 else 1.0
+
+    ret_63 = ((c_arr[-1] / c_arr[-64]) - 1.0) if n >= 64 and c_arr[-64] > 0 else None
+    ret_126 = ((c_arr[-1] / c_arr[-127]) - 1.0) if n >= 127 and c_arr[-127] > 0 else None
+
+    inst_score = None
+    if ret_63 is not None and ret_126 is not None and n >= 65:
+        rets = [(c_arr[i] / c_arr[i - 1]) - 1.0 for i in range(n - 63, n) if c_arr[i - 1] > 0]
+        if len(rets) >= 20:
+            mean_r = sum(rets) / len(rets)
+            var_r = sum((x - mean_r) ** 2 for x in rets) / (len(rets) - 1)
+            vol_63 = math.sqrt(var_r) * math.sqrt(252.0)
+            if vol_63 > 1e-9:
+                inst_score = ((0.6 * ret_63 + 0.4 * ret_126) / vol_63) + (0.5 * cmf20)
+
+    return {
+        "open": bars[-1]["open"],
+        "high": bars[-1]["high"],
+        "low": bars[-1]["low"],
+        "close": bars[-1]["close"],
+        "volume": bars[-1]["volume"],
+        "atr_pct": atr_pct,
+        "cmf20": cmf20,
+        "up_dn_vol": up_dn_vol,
+        "ret_63": ret_63,
+        "ret_126": ret_126,
+        "inst_score": inst_score,
+        "ema50": _ema(c_arr, 50)[-1],
+        "ema100": _ema(c_arr, 100)[-1],
+        "ema200": _ema(c_arr, 200)[-1],
+    }
 
 
 def get_auto_scaling_tier(port_val_inr: float) -> Dict:
@@ -63,7 +128,7 @@ def get_auto_scaling_tier(port_val_inr: float) -> Dict:
 
 
 def execute_nse_plan(plan: Dict) -> None:
-    '''Executes approved or auto-scheduled NSE CNC sells, buys, and -15% DhanHQ Forever SL orders.'''
+    """Executes approved or auto-scheduled NSE CNC sells, buys, and -15% DhanHQ Forever SL orders."""
     mode = db.get_kv("trading_mode", "PAPER")
     cash = float(db.get_kv("nse_cash_inr", str(config.NSE_PAPER_CAPITAL_INR)))
     unsettled = float(db.get_kv("nse_unsettled_inr", "0.0"))
@@ -77,7 +142,7 @@ def execute_nse_plan(plan: Dict) -> None:
             cost = brokers.calc_dhanhq_delivery_cost(pos["entry_price"] * pos["qty"], sell_val)
             gross = (px - pos["entry_price"]) * pos["qty"]
             net = gross - cost
-            unsettled += max(0.0, sell_val - cost)  # T+1 verification buffer before LIQUIDBEES sweep
+            unsettled += max(0.0, sell_val - cost)
             db.close_position(pos["id"], px, gross, cost, net, "INR", sell_item["reason"])
             tg.send_alert(f"📤 *NSE SELL* `{pos['symbol']}` ({sell_item['reason']})\nNet: `₹{net:+.2f}` (Dhan+STT+DP: `₹{cost:.2f}`)")
 
@@ -112,10 +177,9 @@ def execute_nse_plan(plan: Dict) -> None:
 
 
 def run_nse_daily_cycle(force_rebalance: bool = False) -> Dict:
-    '''Runs daily at 3:15 PM IST (Mon-Fri): T+1 settlement, LIQUIDBEES sweep, EOD stops, & Friday rotation.'''
+    """Runs daily at 3:15 PM IST (Mon-Fri): T+1 settlement, LIQUIDBEES sweep, EOD stops, & Friday rotation (Pure Python)."""
     telemetry = json.loads(db.get_kv("last_telemetry_json", "{}"))
 
-    # 1. Settle T+1 verified cash & accrue LIQUIDBEES yield on settled free cash
     cash = float(db.get_kv("nse_cash_inr", str(config.NSE_PAPER_CAPITAL_INR)))
     unsettled = float(db.get_kv("nse_unsettled_inr", "0.0"))
     if unsettled > 0:
@@ -132,21 +196,21 @@ def run_nse_daily_cycle(force_rebalance: bool = False) -> Dict:
         db.set_kv("nse_liquidbees_inr", round(cash, 2))
     db.set_kv("nse_cash_inr", round(cash, 2))
 
-    # 2. Fetch Nifty 50 + 25 NSE Stocks
-    nifty = fetch_yahoo_daily("^NSEI", "1y")
-    n_last = nifty.iloc[-1]
+    n_last = fetch_yahoo_daily("^NSEI", "1y")
+    if not n_last:
+        return {"status": "ERROR", "detail": "Nifty feed unavailable"}
     nifty_bull = bool(n_last["close"] > n_last["ema100"])
-    nifty_ret_63 = float(n_last["ret_63"]) if pd.notna(n_last["ret_63"]) else 0.0
+    nifty_ret_63 = float(n_last["ret_63"]) if n_last["ret_63"] is not None else 0.0
 
-    stock_last: Dict[str, pd.Series] = {}
+    stock_last: Dict[str, Dict] = {}
     above_50 = 0
     for sym in config.NSE_SECTORS:
         try:
-            df = fetch_yahoo_daily(sym, "1y")
-            row = df.iloc[-1]
-            stock_last[sym] = row
-            if row["close"] > row["ema50"]:
-                above_50 += 1
+            row = fetch_yahoo_daily(sym, "1y")
+            if row:
+                stock_last[sym] = row
+                if row["close"] > row["ema50"]:
+                    above_50 += 1
         except Exception:
             pass
 
@@ -157,7 +221,6 @@ def run_nse_daily_cycle(force_rebalance: bool = False) -> Dict:
         "nse_breadth_pct": breadth_pct,
     })
 
-    # 3. Check Forever SL (-15%), Nifty Regime Cash Shield, & EOD Risk Stop (-10% / EMA100)
     open_nse = db.get_open_positions("NSE")
     sells = []
     for pos in open_nse:
@@ -174,7 +237,6 @@ def run_nse_daily_cycle(force_rebalance: bool = False) -> Dict:
         elif eod_pct <= config.NSE_PARAMS["eod_stop_pct"] or row["close"] < row["ema100"]:
             sells.append({"pos": pos, "price": float(row["close"]), "reason": "EOD_RISK_STOP"})
 
-    # 4. Friday Rebalance Scan
     now_ist = datetime.now(IST)
     is_friday = (now_ist.weekday() == 4) or force_rebalance
     mtm_holdings = sum(float(stock_last[p["symbol"] + ".NS"]["close"]) * p["qty"] for p in open_nse if (p["symbol"] + ".NS") in stock_last)
@@ -191,7 +253,7 @@ def run_nse_daily_cycle(force_rebalance: bool = False) -> Dict:
         slot_budget = port_val / float(tier["slots"])
         ranked = []
         for sym, row in stock_last.items():
-            if pd.isna(row["inst_score"]) or pd.isna(row["ret_63"]):
+            if row["inst_score"] is None or row["ret_63"] is None:
                 continue
             if not (row["close"] > row["ema50"] and row["close"] > row["ema200"] and row["ret_63"] > config.NSE_PARAMS["min_ret_63"]):
                 continue
