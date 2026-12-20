@@ -1,9 +1,8 @@
 import json
+import math
 import time
 from datetime import datetime, timezone
-from typing import Dict, Optional
-import numpy as np
-import pandas as pd
+from typing import Dict, List
 import requests
 import config
 import database as db
@@ -15,25 +14,46 @@ SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": config.USER_AGENT, "Accept": "application/json"})
 
 
-def fetch_binance_15m(symbol: str, limit: int = 400) -> pd.DataFrame:
+def _ewm_alpha(vals: List[float], alpha: float) -> List[float]:
+    if not vals:
+        return []
+    out = [vals[0]]
+    one_m = 1.0 - alpha
+    for x in vals[1:]:
+        out.append(alpha * x + one_m * out[-1])
+    return out
+
+
+def _ema(vals: List[float], span: int) -> List[float]:
+    return _ewm_alpha(vals, 2.0 / (span + 1.0))
+
+
+def fetch_binance_15m(symbol: str, limit: int = 360) -> List[Dict]:
     url = f"https://data-api.binance.vision/api/v3/klines?symbol={symbol}&interval=15m&limit={limit}"
     r = SESSION.get(url, timeout=15)
     r.raise_for_status()
     rows = r.json()
-    df = pd.DataFrame(rows, columns=[
-        "open_time", "open", "high", "low", "close", "volume",
-        "close_time", "quote_vol", "trades", "taker_buy_vol", "taker_buy_quote", "ignore"
-    ])
-    df["ts"] = pd.to_datetime(df["open_time"], unit="ms", utc=True)
-    for c in ["open", "high", "low", "close", "volume", "taker_buy_vol"]:
-        df[c] = df[c].astype(float)
-    df["vol_delta"] = 2.0 * df["taker_buy_vol"] - df["volume"]
-    df["delta_ratio"] = np.where(df["volume"] > 0, df["vol_delta"] / df["volume"], 0.0)
-    return df
+    bars: List[Dict] = []
+    for row in rows:
+        o = float(row[1])
+        h = float(row[2])
+        l = float(row[3])
+        c = float(row[4])
+        v = float(row[5])
+        tbv = float(row[9])
+        vdelta = 2.0 * tbv - v
+        dratio = (vdelta / v) if v > 0.0 else 0.0
+        dt = datetime.fromtimestamp(int(row[0]) / 1000.0, tz=timezone.utc)
+        bars.append({
+            "date": dt.date(),
+            "open": o, "high": h, "low": l, "close": c,
+            "volume": v, "vol_delta": vdelta, "delta_ratio": dratio,
+        })
+    return bars
 
 
 def fetch_delta_live_telemetry(delta_sym: str) -> Dict[str, float]:
-    '''Fetches live Delta India mark/close price and funding Z-score.'''
+    """Fetches live Delta India mark/close price and funding Z-score."""
     out = {"delta_close": 0.0, "funding_z": 0.0}
     try:
         r = SESSION.get(f"{config.DELTA_BASE_URL}/v2/tickers/{delta_sym}", timeout=8)
@@ -47,53 +67,106 @@ def fetch_delta_live_telemetry(delta_sym: str) -> Dict[str, float]:
         )
         if rf.status_code == 200:
             frows = rf.json().get("result", [])
-            if len(frows) >= 10:
-                vals = pd.Series([float(x["close"]) for x in frows if x.get("close") is not None])
-                std = vals.std()
-                if pd.notna(std) and std > 1e-9:
-                    out["funding_z"] = float((vals.iloc[-1] - vals.mean()) / std)
+            vals = [float(x["close"]) for x in frows if x.get("close") is not None]
+            if len(vals) >= 10:
+                mean = sum(vals) / len(vals)
+                var = sum((x - mean) ** 2 for x in vals) / (len(vals) - 1)
+                std = math.sqrt(var)
+                if std > 1e-9:
+                    out["funding_z"] = float((vals[-1] - mean) / std)
     except Exception:
         pass
     return out
 
 
-def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.copy()
-    prev_c = df["close"].shift(1)
-    tr = pd.concat([df["high"] - df["low"], (df["high"] - prev_c).abs(), (df["low"] - prev_c).abs()], axis=1).max(axis=1)
-    df["atr"] = tr.ewm(alpha=1 / 14, adjust=False).mean()
-    df["bar_range_pct"] = (df["high"] - df["low"]) / df["close"] * 100.0
+def compute_indicators(bars: List[Dict]) -> List[Dict]:
+    n = len(bars)
+    if n < 5:
+        return bars
 
-    up = df["high"].diff()
-    dn = -df["low"].diff()
-    plus_dm = np.where((up > dn) & (up > 0), up, 0.0)
-    minus_dm = np.where((dn > up) & (dn > 0), dn, 0.0)
-    atr_s = df["atr"].replace(0, np.nan)
-    plus_di = 100 * pd.Series(plus_dm, index=df.index).ewm(alpha=1 / 14, adjust=False).mean() / atr_s
-    minus_di = 100 * pd.Series(minus_dm, index=df.index).ewm(alpha=1 / 14, adjust=False).mean() / atr_s
-    dx = (100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)).fillna(0.0)
-    df["adx"] = dx.ewm(alpha=1 / 14, adjust=False).mean()
+    closes = [b["close"] for b in bars]
+    highs = [b["high"] for b in bars]
+    lows = [b["low"] for b in bars]
+    vols = [b["volume"] for b in bars]
 
-    df["rvol"] = (df["volume"] / df["volume"].rolling(20, min_periods=5).mean().replace(0, np.nan)).fillna(0.0)
-    df["date"] = df["ts"].dt.date
-    tp = (df["high"] + df["low"] + df["close"]) / 3.0
-    df["tpv"] = tp * df["volume"]
-    df["vwap"] = (df.groupby("date")["tpv"].cumsum() / df.groupby("date")["volume"].cumsum().replace(0, np.nan)).fillna(df["close"])
-    df["cvd"] = df.groupby("date")["vol_delta"].cumsum()
-    df["cvd_ma5"] = df["cvd"].rolling(5, min_periods=1).mean()
+    tr = [highs[0] - lows[0]]
+    plus_dm = [0.0]
+    minus_dm = [0.0]
+    for i in range(1, n):
+        tr.append(max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])))
+        up = highs[i] - highs[i - 1]
+        dn = lows[i - 1] - lows[i]
+        plus_dm.append(up if (up > dn and up > 0.0) else 0.0)
+        minus_dm.append(dn if (dn > up and dn > 0.0) else 0.0)
 
-    df["ema20"] = df["close"].ewm(span=20, adjust=False).mean()
-    df["ema_1h_fast"] = df["close"].ewm(span=80, adjust=False).mean()
-    df["ema_1h_slow"] = df["close"].ewm(span=200, adjust=False).mean()
-    df["ema_4h_trend"] = df["close"].ewm(span=320, adjust=False).mean()
-    df["squeeze_z"] = ((df["close"] - df["ema_1h_fast"]) / df["atr"].replace(0, np.nan)).fillna(0.0)
+    atr = _ewm_alpha(tr, 1.0 / 14.0)
+    pdi_raw = _ewm_alpha(plus_dm, 1.0 / 14.0)
+    mdi_raw = _ewm_alpha(minus_dm, 1.0 / 14.0)
+    dx = []
+    for i in range(n):
+        if atr[i] > 1e-12:
+            pdi = 100.0 * pdi_raw[i] / atr[i]
+            mdi = 100.0 * mdi_raw[i] / atr[i]
+            denom = pdi + mdi
+            dx.append((100.0 * abs(pdi - mdi) / denom) if denom > 1e-12 else 0.0)
+        else:
+            dx.append(0.0)
+    adx = _ewm_alpha(dx, 1.0 / 14.0)
 
-    df["touched_val_long"] = (df["low"] <= df[["vwap", "ema20"]].max(axis=1) * 1.0015) & (df["close"] > df["vwap"]) & (df["close"] > df["ema20"])
-    df["touched_val_short"] = (df["high"] >= df[["vwap", "ema20"]].min(axis=1) * 0.9985) & (df["close"] < df["vwap"]) & (df["close"] < df["ema20"])
-    return df
+    ema20 = _ema(closes, 20)
+    ema_1h_fast = _ema(closes, 80)
+    ema_1h_slow = _ema(closes, 200)
+    ema_4h_trend = _ema(closes, 320)
+
+    cur_date = None
+    cum_tpv = 0.0
+    cum_vol = 0.0
+    cum_cvd = 0.0
+    cvd_list: List[float] = []
+
+    for i, b in enumerate(bars):
+        if b["date"] != cur_date:
+            cur_date = b["date"]
+            cum_tpv = 0.0
+            cum_vol = 0.0
+            cum_cvd = 0.0
+        tp = (b["high"] + b["low"] + b["close"]) / 3.0
+        cum_tpv += tp * b["volume"]
+        cum_vol += b["volume"]
+        cum_cvd += b["vol_delta"]
+        cvd_list.append(cum_cvd)
+
+        vwap = (cum_tpv / cum_vol) if cum_vol > 0.0 else b["close"]
+        w_start = max(0, i - 19)
+        w_vols = vols[w_start : i + 1]
+        avg_vol = (sum(w_vols) / len(w_vols)) if len(w_vols) >= 5 else 0.0
+        rvol = (b["volume"] / avg_vol) if avg_vol > 0.0 else 0.0
+
+        c_start = max(0, i - 4)
+        cvd_ma5 = sum(cvd_list[c_start : i + 1]) / (i - c_start + 1)
+
+        sq_z = ((b["close"] - ema_1h_fast[i]) / atr[i]) if atr[i] > 1e-12 else 0.0
+        bar_rng = ((b["high"] - b["low"]) / b["close"] * 100.0) if b["close"] > 0.0 else 0.0
+
+        b["atr"] = atr[i]
+        b["adx"] = adx[i]
+        b["bar_range_pct"] = bar_rng
+        b["rvol"] = rvol
+        b["vwap"] = vwap
+        b["cvd"] = cum_cvd
+        b["cvd_ma5"] = cvd_ma5
+        b["ema20"] = ema20[i]
+        b["ema_1h_fast"] = ema_1h_fast[i]
+        b["ema_1h_slow"] = ema_1h_slow[i]
+        b["ema_4h_trend"] = ema_4h_trend[i]
+        b["squeeze_z"] = sq_z
+        b["touched_val_long"] = (b["low"] <= max(vwap, ema20[i]) * 1.0015) and (b["close"] > vwap) and (b["close"] > ema20[i])
+        b["touched_val_short"] = (b["high"] >= min(vwap, ema20[i]) * 0.9985) and (b["close"] < vwap) and (b["close"] < ema20[i])
+
+    return bars
 
 
-def _update_open_paper_positions(price_map: Dict[str, pd.Series]) -> None:
+def _update_open_paper_positions(price_map: Dict[str, Dict]) -> None:
     mode = db.get_kv("trading_mode", "PAPER")
     if mode == "LIVE":
         return
@@ -136,19 +209,17 @@ def _update_open_paper_positions(price_map: Dict[str, pd.Series]) -> None:
 
 
 def run_crypto_cycle() -> Dict:
-    '''Runs every 15 minutes on closed candle: V5 Core + V6 Non-Blocking Safety Shields.'''
+    """Runs every 15 minutes on closed candle: V5 Core + V6 Non-Blocking Safety Shields (Pure Python)."""
     telemetry = json.loads(db.get_kv("last_telemetry_json", "{}"))
-    price_map: Dict[str, pd.Series] = {}
+    price_map: Dict[str, Dict] = {}
     btc_bull, btc_bear = False, False
     p = config.CRYPTO_PARAMS
 
-    # 1. Fetch & prep BTC first for altcoin alignment
-    frames: Dict[str, pd.DataFrame] = {}
     for item in config.CRYPTO_PAIRS:
         try:
-            df = compute_indicators(fetch_binance_15m(item["binance"], 360))
-            frames[item["delta"]] = df
-            price_map[item["delta"]] = df.iloc[-2]  # Last fully closed 15m candle
+            bars = compute_indicators(fetch_binance_15m(item["binance"], 360))
+            if len(bars) >= 2:
+                price_map[item["delta"]] = bars[-2]
         except Exception as e:
             db.log_signal("CRYPTO", item["delta"], "ERROR", "-", 0.0, f"Feed error: {e}")
 
@@ -158,11 +229,10 @@ def run_crypto_cycle() -> Dict:
         btc_bear = bool(btc["close"] < btc["ema_1h_fast"])
         telemetry["btc_price"] = round(float(btc["close"]), 2)
         telemetry["crypto_regime"] = "TRENDING" if btc["adx"] >= 20 else "CHOPPY"
+        telemetry["last_crypto_scan_utc"] = datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
 
-    # 2. Check SL/TP exits on open Paper positions
     _update_open_paper_positions(price_map)
 
-    # 3. Check Universal Risk Manager before scanning entries
     allowed, block_reason = rm.can_open_crypto_trade()
     mode = db.get_kv("trading_mode", "PAPER")
     st = rm.get_crypto_risk_state()
@@ -182,17 +252,13 @@ def run_crypto_cycle() -> Dict:
             telemetry["basis_diff_pct"] = round(basis_pct, 3)
             telemetry["funding_z"] = round(fund_z, 2)
 
-        if dsym in open_syms:
-            continue
-        if not allowed:
+        if dsym in open_syms or not allowed:
             continue
 
-        # PAXG session filter (07:00-20:00 UTC London/NY)
         hour_utc = datetime.now(timezone.utc).hour
         if dsym == "PAXGUSD" and not (7 <= hour_utc <= 20):
             continue
 
-        # V5 Core Trigger
         raw_long = bool(row["touched_val_long"] and row["delta_ratio"] >= p["min_delta_ratio"] and row["cvd"] > row["cvd_ma5"] and row["rvol"] >= p["min_rvol"])
         raw_short = bool(row["touched_val_short"] and row["delta_ratio"] <= -p["min_delta_ratio"] and row["cvd"] < row["cvd_ma5"] and row["rvol"] >= p["min_rvol"])
         if not (raw_long or raw_short):
@@ -201,7 +267,6 @@ def run_crypto_cycle() -> Dict:
         side = "LONG" if raw_long else "SHORT"
         score = min(100.0, round(55.0 + min(20.0, abs(row["delta_ratio"]) * 75.0) + min(15.0, row["rvol"] * 6.0) + min(10.0, row["adx"] * 0.25), 1))
 
-        # V5 Quality Guards
         if row["adx"] < p["min_adx"]:
             db.log_signal("CRYPTO", dsym, "BLOCKED", "WAIT", score, f"Choppy market (ADX {row['adx']:.1f} < 20)")
             continue
@@ -222,7 +287,6 @@ def run_crypto_cycle() -> Dict:
                 db.log_signal("CRYPTO", dsym, "BLOCKED", "WAIT", score, "MTF/BTC alignment or Squeeze block")
                 continue
 
-        # V6 Non-Blocking Safety Shields
         if basis_pct > p["max_basis_diff_pct"]:
             db.log_signal("CRYPTO", dsym, "BLOCKED", "SHIELD", score, f"Basis divergence ({basis_pct:.2f}% > 0.25%)")
             continue
@@ -233,7 +297,7 @@ def run_crypto_cycle() -> Dict:
         entry = float(row["close"])
         sl_dist = p["sl_atr_mult"] * float(row["atr"])
         tp_dist = p["tp_atr_mult"] * float(row["atr"])
-        if (entry * 0.001026) > (tp_dist * 0.14):
+        if sl_dist <= 0 or (entry * 0.001026) > (tp_dist * 0.14):
             db.log_signal("CRYPTO", dsym, "BLOCKED", "SHIELD", score, "Fee-edge filter (Delta fee+GST > 14% TP)")
             continue
 
