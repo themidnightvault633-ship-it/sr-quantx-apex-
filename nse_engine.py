@@ -1,5 +1,6 @@
 import json
 import math
+import time
 import urllib.parse
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -13,7 +14,11 @@ import telegram_bot as tg
 
 IST = timezone(timedelta(hours=5, minutes=30))
 SESSION = requests.Session()
-SESSION.headers.update({"User-Agent": config.USER_AGENT, "Accept": "application/json"})
+SESSION.headers.update({
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+})
 
 
 def _ewm_alpha(vals: List[float], alpha: float) -> List[float]:
@@ -32,21 +37,34 @@ def _ema(vals: List[float], span: int) -> List[float]:
 
 def fetch_yahoo_daily(symbol: str, range_str: str = "1y") -> Optional[Dict]:
     enc = urllib.parse.quote(symbol)
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{enc}?interval=1d&range={range_str}"
-    r = SESSION.get(url, timeout=15)
-    r.raise_for_status()
-    res = r.json()["chart"]["result"][0]
-    ts_list = res.get("timestamp", [])
-    q = res["indicators"]["quote"][0]
-    opens = q.get("open", [])
-    highs = q.get("high", [])
-    lows = q.get("low", [])
-    closes = q.get("close", [])
-    vols = q.get("volume", [])
+    data = None
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        try:
+            url = f"https://{host}/v8/finance/chart/{enc}?interval=1d&range={range_str}"
+            r = SESSION.get(url, timeout=12)
+            if r.status_code == 200:
+                payload = r.json()
+                results = (payload.get("chart") or {}).get("result") or []
+                if results:
+                    data = results[0]
+                    break
+        except Exception:
+            continue
+    if not data:
+        return None
+
+    ts_list = data.get("timestamp") or []
+    quote_list = (data.get("indicators") or {}).get("quote") or [{}]
+    q = quote_list[0]
+    opens = q.get("open") or []
+    highs = q.get("high") or []
+    lows = q.get("low") or []
+    closes = q.get("close") or []
+    vols = q.get("volume") or []
 
     seen_dates = set()
     bars: List[Dict] = []
-    for i in range(len(ts_list)):
+    for i in range(min(len(ts_list), len(opens), len(highs), len(lows), len(closes))):
         o, h, l, c = opens[i], highs[i], lows[i], closes[i]
         v = vols[i] if i < len(vols) and vols[i] is not None else 0.0
         if o is None or h is None or l is None or c is None:
@@ -177,8 +195,10 @@ def execute_nse_plan(plan: Dict) -> None:
 
 
 def run_nse_daily_cycle(force_rebalance: bool = False) -> Dict:
-    """Runs daily at 3:15 PM IST (Mon-Fri): T+1 settlement, LIQUIDBEES sweep, EOD stops, & Friday rotation (Pure Python)."""
+    """Runs daily at 3:15 PM IST (Mon-Fri): T+1 settlement, LIQUIDBEES sweep, EOD stops, & Friday rotation."""
     telemetry = json.loads(db.get_kv("last_telemetry_json", "{}"))
+    now_ist = datetime.now(IST)
+    today_str = now_ist.strftime("%Y-%m-%d")
 
     cash = float(db.get_kv("nse_cash_inr", str(config.NSE_PAPER_CAPITAL_INR)))
     unsettled = float(db.get_kv("nse_unsettled_inr", "0.0"))
@@ -187,18 +207,25 @@ def run_nse_daily_cycle(force_rebalance: bool = False) -> Dict:
         unsettled = 0.0
         db.set_kv("nse_unsettled_inr", "0.0")
 
-    daily_rate = (1.0 + config.NSE_PARAMS["liquidbees_annual_yield"]) ** (1.0 / 252.0) - 1.0
-    if cash > 100.0:
-        y = cash * daily_rate
-        cash += y
-        total_y = float(db.get_kv("nse_liquidbees_yield_inr", "0.0")) + y
-        db.set_kv("nse_liquidbees_yield_inr", round(total_y, 2))
-        db.set_kv("nse_liquidbees_inr", round(cash, 2))
+    # Accrue LIQUIDBEES yield at most once per trading day (Mon-Fri)
+    if now_ist.weekday() < 5 and db.get_kv("nse_last_yield_date", "") != today_str:
+        daily_rate = (1.0 + config.NSE_PARAMS["liquidbees_annual_yield"]) ** (1.0 / 252.0) - 1.0
+        if cash > 100.0:
+            y = cash * daily_rate
+            cash += y
+            total_y = float(db.get_kv("nse_liquidbees_yield_inr", "0.0")) + y
+            db.set_kv("nse_liquidbees_yield_inr", round(total_y, 2))
+            db.set_kv("nse_liquidbees_inr", round(cash, 2))
+        db.set_kv("nse_last_yield_date", today_str)
     db.set_kv("nse_cash_inr", round(cash, 2))
 
-    n_last = fetch_yahoo_daily("^NSEI", "1y")
+    try:
+        n_last = fetch_yahoo_daily("^NSEI", "1y")
+    except Exception:
+        n_last = None
     if not n_last:
-        return {"status": "ERROR", "detail": "Nifty feed unavailable"}
+        return {"status": "DEGRADED", "detail": "Yahoo Nifty feed temporarily unavailable", "telemetry": telemetry}
+
     nifty_bull = bool(n_last["close"] > n_last["ema100"])
     nifty_ret_63 = float(n_last["ret_63"]) if n_last["ret_63"] is not None else 0.0
 
@@ -211,6 +238,7 @@ def run_nse_daily_cycle(force_rebalance: bool = False) -> Dict:
                 stock_last[sym] = row
                 if row["close"] > row["ema50"]:
                     above_50 += 1
+            time.sleep(0.12)
         except Exception:
             pass
 
@@ -219,6 +247,7 @@ def run_nse_daily_cycle(force_rebalance: bool = False) -> Dict:
         "nifty_price": round(float(n_last["close"]), 2),
         "nifty_regime": "BULL (EMA100+)" if nifty_bull else "CASH SHIELD (LIQUIDBEES)",
         "nse_breadth_pct": breadth_pct,
+        "last_nse_scan_ist": now_ist.strftime("%H:%M IST"),
     })
 
     open_nse = db.get_open_positions("NSE")
@@ -237,7 +266,6 @@ def run_nse_daily_cycle(force_rebalance: bool = False) -> Dict:
         elif eod_pct <= config.NSE_PARAMS["eod_stop_pct"] or row["close"] < row["ema100"]:
             sells.append({"pos": pos, "price": float(row["close"]), "reason": "EOD_RISK_STOP"})
 
-    now_ist = datetime.now(IST)
     is_friday = (now_ist.weekday() == 4) or force_rebalance
     mtm_holdings = sum(float(stock_last[p["symbol"] + ".NS"]["close"]) * p["qty"] for p in open_nse if (p["symbol"] + ".NS") in stock_last)
     port_val = cash + unsettled + mtm_holdings
